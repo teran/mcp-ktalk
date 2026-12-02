@@ -99,7 +99,7 @@ func New(cfg config.Config, info Info) (*Logger, error) {
 		return nil, fmt.Errorf("logging: open %s: %w", cfg.LogFilename, err)
 	}
 	if err := chmodFile(cfg.LogFilename, 0o600); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, fmt.Errorf("logging: chmod %s: %w", cfg.LogFilename, err)
 	}
 	l.SetOutput(f)
@@ -222,7 +222,7 @@ func RequestIDFromContext(ctx context.Context) string {
 // cryptoRand is the entropy source for NewRequestID. It is an indirection over
 // crypto/rand.Reader so the (effectively impossible) failure fallback is
 // testable without weakening production behavior.
-var cryptoRand io.Reader = rand.Reader
+var cryptoRand = rand.Reader
 
 // NewRequestID generates a fresh random request id (16 hex chars). It falls
 // back to a time-based id if the entropy source fails (effectively impossible).

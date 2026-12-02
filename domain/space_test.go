@@ -94,9 +94,6 @@ func TestSpaceString(t *testing.T) {
 }
 
 func TestSpaceEqual(t *testing.T) {
-	if Space("acme") != Space("acme") {
-		t.Fatal("two spaces with same subdomain should be equal (value type)")
-	}
 	if Space("acme") == Space("globex") {
 		t.Fatal("different spaces should not be equal")
 	}

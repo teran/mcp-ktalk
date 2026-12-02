@@ -33,7 +33,7 @@ const userAgentSuffix = " (https://github.com/teran/mcp-ktalk)"
 
 // Header names.
 const (
-	headerAuthToken = "X-Auth-Token"
+	headerAuth      = "X-Auth-Token"
 	headerRequestID = "X-Request-ID"
 )
 
@@ -153,7 +153,7 @@ func NewClient(token string, spaces func() []domain.Space, appVersion string, op
 	// Disable redirect-following so X-Auth-Token is never replayed to a
 	// redirected origin (SPEC §7 V4).
 	c.resty.SetRedirectPolicy(resty.RedirectNoPolicy())
-	c.resty.SetHeader(headerAuthToken, token)
+	c.resty.SetHeader(headerAuth, token)
 	c.resty.SetHeader("User-Agent", userAgentPrefix+appVersion+userAgentSuffix)
 	c.resty.SetTimeout(DefaultTimeout)
 

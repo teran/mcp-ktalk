@@ -40,7 +40,7 @@ type visit struct {
 
 func redactValue(v reflect.Value, seen map[visit]bool) reflect.Value {
 	switch v.Kind() {
-	case reflect.Ptr, reflect.Map, reflect.Slice:
+	case reflect.Pointer, reflect.Map, reflect.Slice:
 		if v.IsNil() {
 			return v
 		}
@@ -53,7 +53,7 @@ func redactValue(v reflect.Value, seen map[visit]bool) reflect.Value {
 	}
 
 	switch v.Kind() {
-	case reflect.Ptr:
+	case reflect.Pointer:
 		ptr := reflect.New(v.Type().Elem())
 		ptr.Elem().Set(redactValue(v.Elem(), seen))
 		return ptr

@@ -172,7 +172,7 @@ func TestClientFilterQueryParams(t *testing.T) {
 }
 
 func TestClientRejectsNonConfiguredSpace(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		t.Fatal("server should not be hit for a rejected space")
 	}))
 	defer ts.Close()
@@ -208,7 +208,7 @@ func TestClientStatusMapping(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tt.status)
 			}))
 			defer ts.Close()
@@ -235,7 +235,7 @@ func TestClientStatusMapping(t *testing.T) {
 }
 
 func TestClientTimeoutIsTransient(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		// Block until the request context is cancelled.
 		<-r.Context().Done()
 	}))
@@ -333,7 +333,7 @@ func TestClientGetSummary(t *testing.T) {
 }
 
 func TestClientListRecordingsMaps(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"recordings":[{"key":"k1","title":"Standup\u001b[31m","room_name":"r1","participants_count":2,
 			"duration":60,"size":100,"can_be_removed":true,
@@ -366,7 +366,7 @@ func TestClientListRecordingsMaps(t *testing.T) {
 func TestClientMalformedJSONBodyIsUpstream(t *testing.T) {
 	// A 2xx response whose body fails JSON decode surfaces as a non-transient
 	// Execute error → KindUpstream.
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{not valid json`))
@@ -438,7 +438,7 @@ func TestErrorString(t *testing.T) {
 }
 
 func TestWithTimeoutOption(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"recordings":[],"next_page_token":null,"prev_page_token":null}`))
 	}))
@@ -461,7 +461,7 @@ func TestWithTimeoutOption(t *testing.T) {
 }
 
 func TestGetTranscriptErrorPath(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer ts.Close()
@@ -477,7 +477,7 @@ func TestGetTranscriptErrorPath(t *testing.T) {
 }
 
 func TestGetSummaryErrorPath(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer ts.Close()
