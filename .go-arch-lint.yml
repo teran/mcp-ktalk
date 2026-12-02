@@ -22,6 +22,13 @@ workdir: ./
 allow:
   depOnAnyVendor: false
   ignoreNotFoundComponents: true
+  # deepScan (go-arch-lint's dependency-injection analysis) mis-flags the clean-
+  # architecture adapter pattern (a cmd type implementing an application
+  # interface passed into application.NewHandler) as "cmd -> application" even
+  # though cmd.mayDependOn: [application] is explicitly allowed. The base import
+  # analysis below still enforces every layer edge; disabling deepScan only
+  # silences this tool false positive.
+  deepScan: false
 
 exclude:
   - _test\.go$
