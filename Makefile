@@ -44,8 +44,14 @@ lint-vet:
 lint-gosec:
 	gosec -quiet ./...
 
+# govulncheck vulnerability database URL. The canonical DB is
+# https://vuln.go.dev. It can be overridden for restricted networks or mirrors
+# (e.g. `make lint GOVULNDB=https://<reachable-vulndb-mirror>`); govulncheck's
+# `-db` flag must point at a database serving the vuln DB API schema.
+GOVULNDB ?= https://vuln.go.dev
+
 lint-vuln:
-	govulncheck ./...
+	govulncheck -db="$(GOVULNDB)" ./...
 
 lint-arch:
 	go-arch-lint check
