@@ -31,7 +31,12 @@ publications only.
 - **Mutation testing (gremlins)** — a hard gate at an **80% floor**. Weak tests
   (surviving mutants) are a defect; improve the tests, do not lower the
   threshold or exclude packages to dodge it. (Not part of the make interface —
-  a dedicated CI job.)
+  a dedicated CI job.) The ONE documented exclusion, consistent with CI and
+  SPEC §11: `cmd/ktalk/guidance.go` (pure static markdown guidance data, no
+  branches/conditions) is excluded via
+  `--exclude-files='cmd/ktalk/guidance.go'`; the handlers serving it
+  (`addGuidanceResources`/`readGuidance` in `cmd/ktalk/main.go`) ARE
+  mutation-tested.
 - **gosec / govulncheck / go-arch-lint** — findings are **fixed, not suppressed**.
   gosec is **enabled** at **v2.30.0** (compatible with Go 1.27.4 — see
   `reference/versions.md`, C05GO). No blanket `#nosec` / default excludes.

@@ -8,10 +8,12 @@
 [![MCP](https://img.shields.io/badge/MCP-Server-blue)](https://modelcontextprotocol.io)
 [![Go Reference](https://pkg.go.dev/badge/github.com/teran/mcp-ktalk)](https://pkg.go.dev/github.com/teran/mcp-ktalk)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/teran/mcp-ktalk)](go.mod)
-[![Coverage](https://img.shields.io/endpoint?url=<coverage-badge-url>)](SPEC.md)
-[![gosec](https://img.shields.io/endpoint?url=<gosec-badge-url>)](https://github.com/teran/mcp-ktalk/actions/workflows/ci.yml)
-[![govulncheck](https://img.shields.io/endpoint?url=<govulncheck-badge-url>)](https://github.com/teran/mcp-ktalk/actions/workflows/ci.yml)
-[![gremlins](https://img.shields.io/endpoint?url=<gremlins-badge-url>)](https://github.com/teran/mcp-ktalk/actions/workflows/ci.yml)
+
+Coverage, **gosec**, **govulncheck** and **gremlins** are enforced in CI (see
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml)): coverage ≥ 95%, gosec /
+govulncheck findings are fixed (not suppressed), and the gremlins mutation gate
+is at an 80% floor. Their badges will be added once a coverage / scan provider
+is configured.
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that
 retrieves **meeting context from Kontur Talk (ktalk)** — reading a meeting's
@@ -122,7 +124,7 @@ CI binds to the **build-system interface** (R07): it calls `make <target>`
 instead of raw commands. Run the same targets locally:
 
 ```bash
-make lint               # all linters (golangci-lint + vet + gosec + govulncheck + go-arch-lint; gosec enabled at v2.30.0)
+make lint               # all linters (golangci-lint v2 with the C03GO linter set + gofmt/gofumpt formatters, go vet, gosec at v2.30.0, govulncheck, go-arch-lint)
 make test               # unit tests + -race + coverage >= 95% gate
 make build              # binaries for all architectures via goreleaser -> dist/
 ```
