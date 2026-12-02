@@ -28,6 +28,7 @@ func Redact(v any) any {
 	if !rv.IsValid() {
 		return nil
 	}
+
 	return redactValue(rv, make(map[visit]bool)).Interface()
 }
 
@@ -38,81 +39,111 @@ type visit struct {
 	typ reflect.Type
 }
 
-func redactValue(v reflect.Value, seen map[visit]bool) reflect.Value {
-	switch v.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice:
-		if v.IsNil() {
-			return v
+func redactValue(value reflect.Value, seen map[visit]bool) reflect.Value {
+	if value.Kind() == reflect.Pointer || value.Kind() == reflect.Map || value.Kind() == reflect.Slice {
+		if value.IsNil() {
+			return value
 		}
-		key := visit{ptr: v.Pointer(), typ: v.Type()}
+		key := visit{ptr: value.Pointer(), typ: value.Type()}
 		if seen[key] {
-			return reflect.Zero(v.Type())
+			return reflect.Zero(value.Type())
 		}
 		seen[key] = true
 		defer delete(seen, key)
 	}
 
-	switch v.Kind() {
+	switch value.Kind() {
 	case reflect.Pointer:
-		ptr := reflect.New(v.Type().Elem())
-		ptr.Elem().Set(redactValue(v.Elem(), seen))
-		return ptr
-
+		return redactPointer(value, seen)
 	case reflect.Interface:
-		if v.IsNil() {
-			return v
-		}
-		elem := redactValue(v.Elem(), seen)
-		iface := reflect.New(elem.Type()).Elem()
-		iface.Set(elem)
-		return iface
-
+		return redactInterface(value, seen)
 	case reflect.Struct:
-		out := reflect.New(v.Type()).Elem()
-		t := v.Type()
-		for i := 0; i < v.NumField(); i++ {
-			sf := t.Field(i)
-			if sf.PkgPath != "" { // unexported field
-				continue
-			}
-			if sf.Tag.Get("secret") == "true" {
-				// Mask a string secret with the marker; any unexpected non-string
-				// secret field is zeroed (still masked) rather than panicking or
-				// leaking.
-				if out.Field(i).Kind() == reflect.String {
-					out.Field(i).SetString(redactedMarker)
-				} else {
-					out.Field(i).Set(reflect.Zero(out.Field(i).Type()))
-				}
-				continue
-			}
-			out.Field(i).Set(redactValue(v.Field(i), seen))
-		}
-		return out
-
+		return redactStruct(value, seen)
 	case reflect.Map:
-		out := reflect.MakeMapWithSize(v.Type(), v.Len())
-		iter := v.MapRange()
-		for iter.Next() {
-			out.SetMapIndex(redactValue(iter.Key(), seen), redactValue(iter.Value(), seen))
-		}
-		return out
-
+		return redactMap(value, seen)
 	case reflect.Slice:
-		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		for i := 0; i < v.Len(); i++ {
-			out.Index(i).Set(redactValue(v.Index(i), seen))
-		}
-		return out
-
+		return redactSlice(value, seen)
 	case reflect.Array:
-		out := reflect.New(v.Type()).Elem()
-		for i := 0; i < v.Len(); i++ {
-			out.Index(i).Set(redactValue(v.Index(i), seen))
-		}
-		return out
-
-	default:
-		return v
+		return redactArray(value, seen)
+	case reflect.Invalid, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16,
+		reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16,
+		reflect.Uint32, reflect.Uint64, reflect.Uintptr, reflect.Float32,
+		reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Chan,
+		reflect.Func, reflect.String, reflect.UnsafePointer:
+		return value
 	}
+
+	return value
+}
+
+func redactPointer(value reflect.Value, seen map[visit]bool) reflect.Value {
+	ptr := reflect.New(value.Type().Elem())
+	ptr.Elem().Set(redactValue(value.Elem(), seen))
+
+	return ptr
+}
+
+func redactInterface(value reflect.Value, seen map[visit]bool) reflect.Value {
+	if value.IsNil() {
+		return value
+	}
+	elem := redactValue(value.Elem(), seen)
+	iface := reflect.New(elem.Type()).Elem()
+	iface.Set(elem)
+
+	return iface
+}
+
+func redactStruct(value reflect.Value, seen map[visit]bool) reflect.Value {
+	out := reflect.New(value.Type()).Elem()
+	t := value.Type()
+	for fieldIndex := range value.NumField() {
+		sf := t.Field(fieldIndex)
+		if sf.PkgPath != "" { // unexported field
+			continue
+		}
+		if sf.Tag.Get("secret") == "true" {
+			// Mask a string secret with the marker; any unexpected non-string
+			// secret field is zeroed (still masked) rather than panicking or
+			// leaking.
+			if out.Field(fieldIndex).Kind() == reflect.String {
+				out.Field(fieldIndex).SetString(redactedMarker)
+			} else {
+				out.Field(fieldIndex).Set(reflect.Zero(out.Field(fieldIndex).Type()))
+			}
+
+			continue
+		}
+		out.Field(fieldIndex).Set(redactValue(value.Field(fieldIndex), seen))
+	}
+
+	return out
+}
+
+func redactMap(v reflect.Value, seen map[visit]bool) reflect.Value {
+	out := reflect.MakeMapWithSize(v.Type(), v.Len())
+	iter := v.MapRange()
+	for iter.Next() {
+		out.SetMapIndex(redactValue(iter.Key(), seen), redactValue(iter.Value(), seen))
+	}
+
+	return out
+}
+
+func redactSlice(v reflect.Value, seen map[visit]bool) reflect.Value {
+	out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+	for i := range v.Len() {
+		out.Index(i).Set(redactValue(v.Index(i), seen))
+	}
+
+	return out
+}
+
+func redactArray(v reflect.Value, seen map[visit]bool) reflect.Value {
+	out := reflect.New(v.Type()).Elem()
+	for i := range v.Len() {
+		out.Index(i).Set(redactValue(v.Index(i), seen))
+	}
+
+	return out
 }

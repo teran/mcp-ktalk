@@ -33,26 +33,27 @@ func TestNewSpace(t *testing.T) {
 		{name: "unicode", in: "acmé", wantErr: true},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s, err := NewSpace(tt.in)
-			if tt.wantErr {
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			space, err := NewSpace(testCase.in)
+			if testCase.wantErr {
 				if err == nil {
-					t.Fatalf("NewSpace(%q) expected error, got none (space=%q)", tt.in, s)
+					t.Fatalf("NewSpace(%q) expected error, got none (space=%q)", testCase.in, space)
 				}
 				if !errors.Is(err, ErrInvalidSpace) {
-					t.Fatalf("NewSpace(%q) error = %v, want ErrInvalidSpace", tt.in, err)
+					t.Fatalf("NewSpace(%q) error = %v, want ErrInvalidSpace", testCase.in, err)
 				}
+
 				return
 			}
 			if err != nil {
-				t.Fatalf("NewSpace(%q) unexpected error: %v", tt.in, err)
+				t.Fatalf("NewSpace(%q) unexpected error: %v", testCase.in, err)
 			}
-			if s.String() != tt.in {
-				t.Fatalf("NewSpace(%q).String() = %q, want %q", tt.in, s.String(), tt.in)
+			if space.String() != testCase.in {
+				t.Fatalf("NewSpace(%q).String() = %q, want %q", testCase.in, space.String(), testCase.in)
 			}
-			if !s.Valid() {
-				t.Fatalf("NewSpace(%q).Valid() = false, want true", tt.in)
+			if !space.Valid() {
+				t.Fatalf("NewSpace(%q).Valid() = false, want true", testCase.in)
 			}
 		})
 	}

@@ -70,14 +70,14 @@ func TestListRecordingsFilterValidate(t *testing.T) {
 		{name: "empty timestamps ok", filter: ListRecordingsFilter{StartFrom: "", StartTo: ""}, wantErr: false},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.filter.Validate()
-			if tt.wantErr && err == nil {
-				t.Fatalf("Validate() expected error, got none: %+v", tt.filter)
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := testCase.filter.Validate()
+			if testCase.wantErr && err == nil {
+				t.Fatalf("Validate() expected error, got none: %+v", testCase.filter)
 			}
-			if !tt.wantErr && err != nil {
-				t.Fatalf("Validate() unexpected error: %v (filter=%+v)", err, tt.filter)
+			if !testCase.wantErr && err != nil {
+				t.Fatalf("Validate() unexpected error: %v (filter=%+v)", err, testCase.filter)
 			}
 		})
 	}
@@ -110,15 +110,15 @@ func TestRecordingListConstruction(t *testing.T) {
 	if len(list.Recordings) != 1 {
 		t.Fatalf("len(Recordings) = %d, want 1", len(list.Recordings))
 	}
-	r := list.Recordings[0]
-	if r.Key != "key-1" || r.Title != "Standup" || r.RoomName != "Team room" {
-		t.Fatalf("recording fields mismatch: %+v", r)
+	rec := list.Recordings[0]
+	if rec.Key != "key-1" || rec.Title != "Standup" || rec.RoomName != "Team room" {
+		t.Fatalf("recording fields mismatch: %+v", rec)
 	}
-	if r.ParticipantsCount != 3 || r.Duration != 3600 || r.Size != 1024 || !r.CanBeRemoved {
-		t.Fatalf("numeric recording fields mismatch: %+v", r)
+	if rec.ParticipantsCount != 3 || rec.Duration != 3600 || rec.Size != 1024 || !rec.CanBeRemoved {
+		t.Fatalf("numeric recording fields mismatch: %+v", rec)
 	}
-	if len(r.Participants) != 2 || r.Participants[0].Name != "Alice" {
-		t.Fatalf("participants mismatch: %+v", r.Participants)
+	if len(rec.Participants) != 2 || rec.Participants[0].Name != "Alice" {
+		t.Fatalf("participants mismatch: %+v", rec.Participants)
 	}
 	if list.NextPageToken == nil || *list.NextPageToken != "next" {
 		t.Fatalf("NextPageToken mismatch: %+v", list.NextPageToken)

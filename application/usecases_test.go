@@ -52,7 +52,7 @@ func TestListRecordings_OK(t *testing.T) {
 
 func TestListRecordings_InvalidSpace(t *testing.T) {
 	api := &fakeKtalkAPI{}
-	uc := newTestUseCases(api)
+	useCases := newTestUseCases(api)
 
 	cases := []struct {
 		name  string
@@ -64,7 +64,7 @@ func TestListRecordings_InvalidSpace(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := uc.ListRecordings(context.Background(), tc.space, domain.ListRecordingsFilter{})
+			_, err := useCases.ListRecordings(context.Background(), tc.space, domain.ListRecordingsFilter{})
 			assertValidationError(t, err)
 			if len(api.calls) != 0 {
 				t.Fatalf("port must not be called for invalid space, got %d calls", len(api.calls))
@@ -81,7 +81,9 @@ func TestListRecordings_InvalidFilter(t *testing.T) {
 
 func TestListRecordings_UpstreamError(t *testing.T) {
 	sentinel := errors.New("upstream boom")
-	api := &fakeKtalkAPI{listFn: func(context.Context, domain.Space, domain.ListRecordingsFilter) (domain.RecordingList, error) {
+	api := &fakeKtalkAPI{listFn: func(context.Context, domain.Space,
+		domain.ListRecordingsFilter,
+	) (domain.RecordingList, error) {
 		return domain.RecordingList{}, sentinel
 	}}
 	uc := newTestUseCases(api)
@@ -113,14 +115,14 @@ func TestGetTranscript_OK(t *testing.T) {
 
 func TestGetTranscript_Validation(t *testing.T) {
 	api := &fakeKtalkAPI{}
-	uc := newTestUseCases(api)
+	useCases := newTestUseCases(api)
 
 	for _, tc := range []struct{ space, key string }{
 		{"acme", ""},      // empty recording key
 		{"nope", "rec-1"}, // space not configured
 		{"", "rec-1"},     // empty space
 	} {
-		_, err := uc.GetTranscript(context.Background(), tc.space, tc.key)
+		_, err := useCases.GetTranscript(context.Background(), tc.space, tc.key)
 		assertValidationError(t, err)
 	}
 	if len(api.calls) != 0 {
@@ -177,15 +179,15 @@ func TestGetMeetingContext_OK(t *testing.T) {
 	api := &fakeKtalkAPI{}
 	uc := newTestUseCases(api)
 
-	mc, err := uc.GetMeetingContext(context.Background(), "acme", "rec-1", "")
+	meetingCtx, err := uc.GetMeetingContext(context.Background(), "acme", "rec-1", "")
 	if err != nil {
 		t.Fatalf("GetMeetingContext: %v", err)
 	}
-	if mc.Summary.SummaryID != "rec-1" || mc.Summary.Status != "shortSummary" {
-		t.Fatalf("meeting context summary mismatch: %+v", mc.Summary)
+	if meetingCtx.Summary.SummaryID != "rec-1" || meetingCtx.Summary.Status != "shortSummary" {
+		t.Fatalf("meeting context summary mismatch: %+v", meetingCtx.Summary)
 	}
-	if mc.Transcript.TranscriptID != "rec-1" {
-		t.Fatalf("meeting context transcript mismatch: %+v", mc.Transcript)
+	if meetingCtx.Transcript.TranscriptID != "rec-1" {
+		t.Fatalf("meeting context transcript mismatch: %+v", meetingCtx.Transcript)
 	}
 	// Both reads must have happened, summary defaulting to shortSummary.
 	if len(api.calls) != 2 {
@@ -198,7 +200,9 @@ func TestGetMeetingContext_OK(t *testing.T) {
 
 func TestGetMeetingContext_SummaryError(t *testing.T) {
 	sentinel := errors.New("summary fail")
-	api := &fakeKtalkAPI{summaryFn: func(context.Context, domain.Space, string, domain.SummarizationType) (domain.Summary, error) {
+	api := &fakeKtalkAPI{summaryFn: func(context.Context, domain.Space, string,
+		domain.SummarizationType,
+	) (domain.Summary, error) {
 		return domain.Summary{}, sentinel
 	}}
 	uc := newTestUseCases(api)
@@ -223,31 +227,31 @@ func TestGetMeetingContext_TranscriptError(t *testing.T) {
 }
 
 func TestGetMeetingContext_Validation(t *testing.T) {
-	uc := newTestUseCases(&fakeKtalkAPI{})
-	for _, tc := range []struct{ space, key, typ string }{
+	useCases := newTestUseCases(&fakeKtalkAPI{})
+	for _, testCase := range []struct{ space, key, typ string }{
 		{"", "rec-1", ""},
 		{"nope", "rec-1", ""},
 		{"acme", "", ""},
 		{"acme", "rec-1", "bogus"},
 	} {
-		_, err := uc.GetMeetingContext(context.Background(), tc.space, tc.key, tc.typ)
+		_, err := useCases.GetMeetingContext(context.Background(), testCase.space, testCase.key, testCase.typ)
 		assertValidationError(t, err)
 	}
 }
 
 func TestValidationErrorUnwrap(t *testing.T) {
-	uc := newTestUseCases(&fakeKtalkAPI{})
-	_, err := uc.GetTranscript(context.Background(), "", "rec-1")
+	useCases := newTestUseCases(&fakeKtalkAPI{})
+	_, err := useCases.GetTranscript(context.Background(), "", "rec-1")
 	if err == nil {
 		t.Fatal("expected error")
 	}
 	// The cause of a malformed space wraps domain.ErrInvalidSpace.
-	_, err2 := uc.GetTranscript(context.Background(), "BAD!", "rec-1")
+	_, err2 := useCases.GetTranscript(context.Background(), "BAD!", "rec-1")
 	if !errors.Is(err2, domain.ErrInvalidSpace) {
 		t.Fatalf("expected errors.Is(err, domain.ErrInvalidSpace), got %v", err2)
 	}
 	// Invalid summarization type unwraps to the domain sentinel.
-	_, err3 := uc.GetSummary(context.Background(), "acme", "rec-1", "bogus")
+	_, err3 := useCases.GetSummary(context.Background(), "acme", "rec-1", "bogus")
 	if !errors.Is(err3, domain.ErrInvalidSummarizationType) {
 		t.Fatalf("expected errors.Is(err, domain.ErrInvalidSummarizationType), got %v", err3)
 	}
@@ -258,8 +262,7 @@ func assertValidationError(t *testing.T, err error) {
 	if err == nil {
 		t.Fatal("expected a validation error, got nil")
 	}
-	var ve *ValidationError
-	if !errors.As(err, &ve) {
+	if _, ok := errors.AsType[*ValidationError](err); !ok {
 		t.Fatalf("expected *ValidationError, got %T: %v", err, err)
 	}
 }

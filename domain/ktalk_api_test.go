@@ -13,7 +13,9 @@ type fakeKtalkAPI struct {
 	summaryFn    func(ctx context.Context, space Space, recordingKey string, t SummarizationType) (Summary, error)
 }
 
-func (f *fakeKtalkAPI) ListRecordings(ctx context.Context, space Space, filter ListRecordingsFilter) (RecordingList, error) {
+func (f *fakeKtalkAPI) ListRecordings(ctx context.Context, space Space,
+	filter ListRecordingsFilter,
+) (RecordingList, error) {
 	return f.listFn(ctx, space, filter)
 }
 
@@ -21,7 +23,9 @@ func (f *fakeKtalkAPI) GetTranscript(ctx context.Context, space Space, recording
 	return f.transcriptFn(ctx, space, recordingKey)
 }
 
-func (f *fakeKtalkAPI) GetSummary(ctx context.Context, space Space, recordingKey string, t SummarizationType) (Summary, error) {
+func (f *fakeKtalkAPI) GetSummary(ctx context.Context, space Space, recordingKey string,
+	t SummarizationType,
+) (Summary, error) {
 	return f.summaryFn(ctx, space, recordingKey, t)
 }
 
@@ -40,18 +44,21 @@ func TestKtalkAPIInterface(t *testing.T) {
 				t.Errorf("ListRecordings got space %q, want %q", got, space)
 			}
 			next := "next"
+
 			return RecordingList{Recordings: []Recording{{Key: "k", Title: space.String()}}, NextPageToken: &next}, nil
 		},
 		transcriptFn: func(_ context.Context, got Space, key string) (Transcript, error) {
 			if got != space || key != "key-1" {
 				t.Errorf("GetTranscript got space=%q key=%q", got, key)
 			}
+
 			return Transcript{TranscriptID: key}, nil
 		},
 		summaryFn: func(_ context.Context, got Space, key string, typ SummarizationType) (Summary, error) {
 			if got != space || key != "key-1" || typ != SummarizationTypeProtocol {
 				t.Errorf("GetSummary got space=%q key=%q type=%q", got, key, typ)
 			}
+
 			return Summary{SummaryID: key, Status: typ.String()}, nil
 		},
 	}

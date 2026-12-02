@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	resty "resty.dev/v3"
@@ -28,8 +29,10 @@ const DefaultTimeout = 30 * time.Second
 
 // User-Agent (SPEC §7 M10): the identifying UA for outbound requests, with the
 // public GitHub repo as reference. appVersion is injected at construction.
-const userAgentPrefix = "mcp-ktalk/"
-const userAgentSuffix = " (https://github.com/teran/mcp-ktalk)"
+const (
+	userAgentPrefix = "mcp-ktalk/"
+	userAgentSuffix = " (https://github.com/teran/mcp-ktalk)"
+)
 
 // Header names.
 const (
@@ -72,6 +75,7 @@ func (e *Error) Error() string {
 	if e.StatusCode != 0 {
 		return fmt.Sprintf("ktalk %s (status %d): %s", e.Kind, e.StatusCode, e.Message)
 	}
+
 	return fmt.Sprintf("ktalk %s: %s", e.Kind, e.Message)
 }
 
@@ -82,6 +86,7 @@ func (e *Error) Is(target error) bool {
 	if !ok {
 		return false
 	}
+
 	return e.Kind == t.Kind
 }
 
@@ -142,7 +147,7 @@ func NewClient(token string, spaces func() []domain.Space, appVersion string, op
 		return nil, fmt.Errorf("ktalk: empty app version")
 	}
 
-	c := &Client{
+	client := &Client{
 		token:      token,
 		spaces:     spaces,
 		appVersion: appVersion,
@@ -152,19 +157,19 @@ func NewClient(token string, spaces func() []domain.Space, appVersion string, op
 
 	// Disable redirect-following so X-Auth-Token is never replayed to a
 	// redirected origin (SPEC §7 V4).
-	c.resty.SetRedirectPolicy(resty.RedirectNoPolicy())
-	c.resty.SetHeader(headerAuth, token)
-	c.resty.SetHeader("User-Agent", userAgentPrefix+appVersion+userAgentSuffix)
-	c.resty.SetTimeout(DefaultTimeout)
+	client.resty.SetRedirectPolicy(resty.RedirectNoPolicy())
+	client.resty.SetHeader(headerAuth, token)
+	client.resty.SetHeader("User-Agent", userAgentPrefix+appVersion+userAgentSuffix)
+	client.resty.SetTimeout(DefaultTimeout)
 
 	for _, opt := range opts {
-		opt(c)
+		opt(client)
 	}
 
 	// Reflect any Option-provided timeout (and default) on the resty client.
-	c.resty.SetTimeout(c.timeout)
+	client.resty.SetTimeout(client.timeout)
 
-	return c, nil
+	return client, nil
 }
 
 // baseURL derives the allowlisted base URL for a space. The space is a
@@ -178,16 +183,13 @@ func (c *Client) baseURL(space domain.Space) string {
 // configuration scoping). It calls the spaces provider on each request so a
 // re-loaded config is honoured; the call is cheap.
 func (c *Client) isAllowed(space domain.Space) bool {
-	for _, s := range c.spaces() {
-		if s == space {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(c.spaces(), space)
 }
 
 // ListRecordings implements domain.KtalkAPI (SPEC §4.1 ktalk_list_recordings).
-func (c *Client) ListRecordings(ctx context.Context, space domain.Space, filter domain.ListRecordingsFilter) (domain.RecordingList, error) {
+func (c *Client) ListRecordings(ctx context.Context, space domain.Space,
+	filter domain.ListRecordingsFilter,
+) (domain.RecordingList, error) {
 	query := url.Values{}
 	if filter.StartFrom != "" {
 		query.Set("start_from", filter.StartFrom)
@@ -218,39 +220,51 @@ func (c *Client) ListRecordings(ctx context.Context, space domain.Space, filter 
 	if err := c.do(ctx, space, resty.MethodGet, pathRecordings, nil, query, &up); err != nil {
 		return domain.RecordingList{}, err
 	}
+
 	return mapRecordingList(up), nil
 }
 
 // GetTranscript implements domain.KtalkAPI (SPEC §4.1 ktalk_get_transcript).
-func (c *Client) GetTranscript(ctx context.Context, space domain.Space, recordingKey string) (domain.Transcript, error) {
-	var up talkTranscript
+func (c *Client) GetTranscript(ctx context.Context, space domain.Space,
+	recordingKey string,
+) (domain.Transcript, error) {
+	var transcript talkTranscript
 	if err := c.do(ctx, space, resty.MethodGet, pathTranscript,
-		map[string]string{"recordingKey": recordingKey}, nil, &up); err != nil {
+		map[string]string{"recordingKey": recordingKey}, nil, &transcript); err != nil {
 		return domain.Transcript{}, err
 	}
-	return mapTranscript(up), nil
+
+	return mapTranscript(transcript), nil
 }
 
 // GetSummary implements domain.KtalkAPI (SPEC §4.1 ktalk_get_summary).
-func (c *Client) GetSummary(ctx context.Context, space domain.Space, recordingKey string, summaryType domain.SummarizationType) (domain.Summary, error) {
+func (c *Client) GetSummary(ctx context.Context, space domain.Space, recordingKey string,
+	summaryType domain.SummarizationType,
+) (domain.Summary, error) {
 	query := url.Values{}
 	query.Set("summarization_type", summaryType.String())
 
-	var up talkSummary
+	var summary talkSummary
 	if err := c.do(ctx, space, resty.MethodGet, pathSummary,
-		map[string]string{"recordingKey": recordingKey}, query, &up); err != nil {
+		map[string]string{"recordingKey": recordingKey}, query, &summary); err != nil {
 		return domain.Summary{}, err
 	}
-	return mapSummary(up), nil
+
+	return mapSummary(summary), nil
 }
 
 // do performs one authenticated GET against the upstream, mapping errors onto
 // the Error taxonomy (SPEC §6) and propagating X-Request-ID from the context
 // (SPEC §9 L09). It never retries (SPEC §8 X03 / N26).
-func (c *Client) do(ctx context.Context, space domain.Space, method, path string, pathParams map[string]string, query url.Values, out interface{}) error {
+func (c *Client) do(ctx context.Context, space domain.Space, method, path string,
+	pathParams map[string]string, query url.Values, out any,
+) error {
 	// Configuration scoping: reject a non-configured space up front (S08).
 	if !c.isAllowed(space) {
-		return &Error{Kind: KindValidation, Message: fmt.Sprintf("space %q is not among the configured spaces", space.String())}
+		return &Error{
+			Kind:    KindValidation,
+			Message: fmt.Sprintf("space %q is not among the configured spaces", space.String()),
+		}
 	}
 
 	req := c.resty.R().SetContext(ctx).SetResult(out)
@@ -269,6 +283,7 @@ func (c *Client) do(ctx context.Context, space domain.Space, method, path string
 		if isTransientErr(err) {
 			return &Error{Kind: KindTransient, Message: err.Error()}
 		}
+
 		return &Error{Kind: KindUpstream, Message: err.Error()}
 	}
 
@@ -280,8 +295,10 @@ func (c *Client) do(ctx context.Context, space domain.Space, method, path string
 	// for a resource read, so surface it as an upstream error rather than
 	// silently returning an empty/unfollowed body.
 	if resp.StatusCode() >= 300 && resp.StatusCode() < 400 {
-		return &Error{Kind: KindUpstream, StatusCode: resp.StatusCode(),
-			Message: fmt.Sprintf("upstream returned redirect status %d; redirect-following is disabled", resp.StatusCode())}
+		return &Error{
+			Kind: KindUpstream, StatusCode: resp.StatusCode(),
+			Message: fmt.Sprintf("upstream returned redirect status %d; redirect-following is disabled", resp.StatusCode()),
+		}
 	}
 
 	// A 2xx status with a body that failed to decode is surfaced by resty as an
@@ -304,7 +321,7 @@ func classifyStatus(code int) error {
 	case http.StatusRequestTimeout:
 		return &Error{Kind: KindTransient, StatusCode: code, Message: "upstream request timeout (408)"}
 	default:
-		if code >= 500 {
+		if code >= http.StatusInternalServerError {
 			return &Error{Kind: KindUpstream, StatusCode: code, Message: fmt.Sprintf("upstream error (%d)", code)}
 		}
 		// Any other client error (4xx) not otherwise classified.
@@ -322,6 +339,7 @@ func isTransientErr(err error) bool {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return true
 	}
+
 	return false
 }
 
@@ -340,5 +358,6 @@ func RequestIDFromContext(ctx context.Context) string {
 	if id, ok := ctx.Value(requestIDKey{}).(string); ok {
 		return id
 	}
+
 	return ""
 }

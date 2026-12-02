@@ -32,7 +32,10 @@ func TestRedactSecretFieldMasked(t *testing.T) {
 
 func TestRedactNestedStruct(t *testing.T) {
 	in := outer{Nested: inner{Public: "keep", Private: "dropme"}}
-	got := Redact(in).(outer)
+	got, ok := Redact(in).(outer)
+	if !ok {
+		t.Fatalf("Redact returned %T, want outer", Redact(in))
+	}
 	if got.Nested.Private != "[REDACTED]" {
 		t.Fatalf("nested secret = %q, want [REDACTED]", got.Nested.Private)
 	}
@@ -69,11 +72,14 @@ func TestRedactNilPointer(t *testing.T) {
 }
 
 func TestRedactMap(t *testing.T) {
-	in := map[string]inner{
+	input := map[string]inner{
 		"a": {Public: "p1", Private: "s1"},
 		"b": {Public: "p2", Private: "s2"},
 	}
-	got := Redact(in).(map[string]inner)
+	got, ok := Redact(input).(map[string]inner)
+	if !ok {
+		t.Fatalf("Redact returned %T, want map[string]inner", Redact(input))
+	}
 	for _, v := range got {
 		if v.Private != "[REDACTED]" {
 			t.Fatalf("map value secret = %q, want [REDACTED]", v.Private)
@@ -86,7 +92,10 @@ func TestRedactMap(t *testing.T) {
 
 func TestRedactSlice(t *testing.T) {
 	in := []inner{{Public: "p", Private: "s"}}
-	got := Redact(in).([]inner)
+	got, ok := Redact(in).([]inner)
+	if !ok {
+		t.Fatalf("Redact returned %T, want []inner", Redact(in))
+	}
 	if len(got) != 1 {
 		t.Fatalf("slice length = %d, want 1", len(got))
 	}
@@ -97,7 +106,10 @@ func TestRedactSlice(t *testing.T) {
 
 func TestRedactArray(t *testing.T) {
 	in := [2]inner{{Public: "p", Private: "s"}, {Public: "q", Private: "t"}}
-	got := Redact(in).([2]inner)
+	got, ok := Redact(in).([2]inner)
+	if !ok {
+		t.Fatalf("Redact returned %T, want [2]inner", Redact(in))
+	}
 	if got[1].Private != "[REDACTED]" {
 		t.Fatalf("array secret = %q, want [REDACTED]", got[1].Private)
 	}
@@ -119,7 +131,10 @@ func TestRedactNilSlice(t *testing.T) {
 
 func TestRedactInterface(t *testing.T) {
 	var v any = outer{Name: "n", Secret: "s"}
-	got := Redact(v).(outer)
+	got, ok := Redact(v).(outer)
+	if !ok {
+		t.Fatalf("Redact returned %T, want outer", Redact(v))
+	}
 	if got.Secret != "[REDACTED]" {
 		t.Fatalf("interface secret = %q, want [REDACTED]", got.Secret)
 	}
@@ -134,7 +149,10 @@ func TestRedactCycle(t *testing.T) {
 	a := &node{Val: "a", Secret: "sa"}
 	b := &node{Val: "b", Secret: "sb", Next: a}
 	a.Next = b // cycle a<->b
-	got := Redact(a).(*node)
+	got, ok := Redact(a).(*node)
+	if !ok {
+		t.Fatalf("Redact returned %T, want *node", Redact(a))
+	}
 	if got.Secret != "[REDACTED]" {
 		t.Fatalf("cycle secret = %q, want [REDACTED]", got.Secret)
 	}
@@ -163,7 +181,10 @@ func TestRedactUnexportedFieldZeroed(t *testing.T) {
 		Secret     string `secret:"true"`
 	}
 	in := withUnexp{Exported: "e", unexported: "u", Secret: "s"}
-	got := Redact(in).(withUnexp)
+	got, ok := Redact(in).(withUnexp)
+	if !ok {
+		t.Fatalf("Redact returned %T, want withUnexp", Redact(in))
+	}
 	if got.Exported != "e" {
 		t.Fatalf("exported = %q, want e", got.Exported)
 	}
@@ -180,7 +201,10 @@ func TestRedactNilInterfaceField(t *testing.T) {
 		V any
 	}
 	in := s{V: nil}
-	got := Redact(in).(s)
+	got, ok := Redact(in).(s)
+	if !ok {
+		t.Fatalf("Redact returned %T, want s", Redact(in))
+	}
 	if got.V != nil {
 		t.Fatalf("nil interface field = %#v, want nil", got.V)
 	}
@@ -191,7 +215,10 @@ func TestRedactInterfaceField(t *testing.T) {
 		V any
 	}
 	in := s{V: inner{Public: "p", Private: "secret"}}
-	got := Redact(in).(s)
+	got, ok := Redact(in).(s)
+	if !ok {
+		t.Fatalf("Redact returned %T, want s", Redact(in))
+	}
 	nested, ok := got.V.(inner)
 	if !ok {
 		t.Fatalf("interface field type = %T, want inner", got.V)
@@ -210,7 +237,10 @@ func TestRedactNonStringSecretField(t *testing.T) {
 		N       int               `secret:"true"`
 	}
 	in := m{Secrets: map[string]string{"a": "s1"}, N: 42}
-	got := Redact(in).(m)
+	got, ok := Redact(in).(m)
+	if !ok {
+		t.Fatalf("Redact returned %T, want m", Redact(in))
+	}
 	// non-string secret fields are zeroed (masked) — the secret value never leaks
 	if got.Secrets != nil {
 		t.Fatalf("secret map field leaked: %#v", got.Secrets)

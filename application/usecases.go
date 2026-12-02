@@ -8,6 +8,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/teran/mcp-ktalk/domain"
 )
@@ -70,7 +71,9 @@ func (u *UseCases) ListSpaces() []domain.Space {
 // ListRecordings returns the (optionally filtered) recordings in a space
 // (SPEC §4.1 ktalk_list_recordings). It validates the space (S08) and the
 // filter's value-object invariants before calling the port.
-func (u *UseCases) ListRecordings(ctx context.Context, rawSpace string, filter domain.ListRecordingsFilter) (domain.RecordingList, error) {
+func (u *UseCases) ListRecordings(ctx context.Context, rawSpace string,
+	filter domain.ListRecordingsFilter,
+) (domain.RecordingList, error) {
 	space, err := u.validateSpace(rawSpace)
 	if err != nil {
 		return domain.RecordingList{}, err
@@ -78,6 +81,7 @@ func (u *UseCases) ListRecordings(ctx context.Context, rawSpace string, filter d
 	if err := filter.Validate(); err != nil {
 		return domain.RecordingList{}, &ValidationError{cause: err}
 	}
+
 	return u.api.ListRecordings(ctx, space, filter)
 }
 
@@ -92,6 +96,7 @@ func (u *UseCases) GetTranscript(ctx context.Context, rawSpace, recordingKey str
 	if recordingKey == "" {
 		return domain.Transcript{}, &ValidationError{cause: fmt.Errorf("recording_key is required")}
 	}
+
 	return u.api.GetTranscript(ctx, space, recordingKey)
 }
 
@@ -110,13 +115,16 @@ func (u *UseCases) GetSummary(ctx context.Context, rawSpace, recordingKey, rawTy
 	if err != nil {
 		return domain.Summary{}, err
 	}
+
 	return u.api.GetSummary(ctx, space, recordingKey, summaryType)
 }
 
 // GetMeetingContext returns both the summary and the transcript of one meeting
 // in a single call (SPEC §4.1 ktalk_get_meeting_context — the primary complete
 // use case). summarization_type is optional and defaults to shortSummary.
-func (u *UseCases) GetMeetingContext(ctx context.Context, rawSpace, recordingKey, rawType string) (MeetingContext, error) {
+func (u *UseCases) GetMeetingContext(ctx context.Context, rawSpace, recordingKey,
+	rawType string,
+) (MeetingContext, error) {
 	space, err := u.validateSpace(rawSpace)
 	if err != nil {
 		return MeetingContext{}, err
@@ -137,6 +145,7 @@ func (u *UseCases) GetMeetingContext(ctx context.Context, rawSpace, recordingKey
 	if err != nil {
 		return MeetingContext{}, err
 	}
+
 	return MeetingContext{Summary: summary, Transcript: transcript}, nil
 }
 
@@ -154,17 +163,13 @@ func (u *UseCases) validateSpace(raw string) (domain.Space, error) {
 	if !u.isConfigured(space) {
 		return "", &ValidationError{cause: fmt.Errorf("space %q is not among the configured spaces", raw)}
 	}
+
 	return space, nil
 }
 
 // isConfigured reports whether space is one of the configured spaces.
 func (u *UseCases) isConfigured(space domain.Space) bool {
-	for _, s := range u.spaces {
-		if s == space {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(u.spaces, space)
 }
 
 // resolveSummarizationType validates a required summarization_type token
@@ -177,6 +182,7 @@ func resolveSummarizationType(raw string) (domain.SummarizationType, error) {
 	if err != nil {
 		return "", &ValidationError{cause: err}
 	}
+
 	return t, nil
 }
 
@@ -191,5 +197,6 @@ func resolveSummarizationTypeWithDefault(raw string) (domain.SummarizationType, 
 	if err != nil {
 		return "", &ValidationError{cause: err}
 	}
+
 	return t, nil
 }

@@ -26,8 +26,12 @@ const (
 // and ktalk_get_meeting_context (SPEC §4.1).
 var enumShortSummary = []string{"shortSummary", "protocol"}
 
-// boolPtr returns a pointer to b (the SDK uses *bool for the open-world hint).
-func boolPtr(b bool) *bool { return &b }
+// Schema bounds for the ktalk_list_recordings filters (SPEC §4.1): the
+// participant count is bounded to 0..10 and the page size to 1..1000.
+const (
+	maxParticipantCount = 10
+	maxPageSize         = 1000
+)
 
 // readOnlyAnnotations builds the annotations for a read-only tool (SPEC §4
 // M04): all five tools are read-only and idempotent; only the meeting-content
@@ -36,22 +40,23 @@ func readOnlyAnnotations(openWorld bool) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{
 		ReadOnlyHint:   true,
 		IdempotentHint: true,
-		OpenWorldHint:  boolPtr(openWorld),
+		OpenWorldHint:  &openWorld,
 	}
 }
 
 // objectSchema builds a JSON Schema object with additionalProperties:false
 // (SPEC §4 S08 strict input validation).
 func objectSchema(properties map[string]any, required []string) map[string]any {
-	s := map[string]any{
+	schema := map[string]any{
 		"type":                 "object",
 		"properties":           properties,
 		"additionalProperties": false,
 	}
 	if len(required) > 0 {
-		s["required"] = required
+		schema["required"] = required
 	}
-	return s
+
+	return schema
 }
 
 // strProp is a JSON Schema string property with an optional description.
@@ -59,22 +64,24 @@ func strProp(description string) map[string]any {
 	if description == "" {
 		return map[string]any{"type": "string"}
 	}
+
 	return map[string]any{"type": "string", "description": description}
 }
 
 // intProp is a JSON Schema integer property with optional min/max/description.
 func intProp(minimum, maximum int, description string) map[string]any {
-	p := map[string]any{"type": "integer"}
+	prop := map[string]any{"type": "integer"}
 	if minimum != 0 {
-		p["minimum"] = minimum
+		prop["minimum"] = minimum
 	}
 	if maximum != 0 {
-		p["maximum"] = maximum
+		prop["maximum"] = maximum
 	}
 	if description != "" {
-		p["description"] = description
+		prop["description"] = description
 	}
-	return p
+
+	return prop
 }
 
 // enumProp is a JSON Schema string property constrained to an enum.
@@ -83,6 +90,7 @@ func enumProp(values []string, description string) map[string]any {
 	if description != "" {
 		p["description"] = description
 	}
+
 	return p
 }
 
@@ -102,14 +110,20 @@ func RegisteredTools() []*mcp.Tool {
 // registerListSpaces defines ktalk_list_spaces (SPEC §4.1).
 func registerListSpaces() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        ToolListSpaces,
-		Title:       "List spaces",
-		Description: "Lists the configured space subdomains (KTALK_SPACES) this server can query. Use to discover valid `space` values for the other tools. No credential is exposed. See " + guidanceTools + ".",
+		Name:  ToolListSpaces,
+		Title: "List spaces",
+		Description: "Lists the configured space subdomains (KTALK_SPACES) this server can query. " +
+			"Use to discover valid `space` values for the other tools. No credential is exposed. See " + guidanceTools + ".",
 		Annotations: readOnlyAnnotations(false),
 		InputSchema: objectSchema(map[string]any{}, nil),
 		OutputSchema: map[string]any{
-			"type":                 "object",
-			"properties":           map[string]any{"spaces": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}},
+			"type": "object",
+			"properties": map[string]any{
+				"spaces": map[string]any{
+					"type":  "array",
+					"items": map[string]any{"type": "string"},
+				},
+			},
 			"additionalProperties": false,
 		},
 	}
@@ -123,18 +137,21 @@ func registerListRecordings() *mcp.Tool {
 		"start_to":              strProp("RFC 3339 inclusive upper bound on the recording start time."),
 		"query":                 strProp("Free text search over title/room/creator."),
 		"title":                 strProp("Title filter."),
-		"max_participant_count": intProp(0, 10, "Maximum participant count (0..10)."),
-		"top":                   intProp(1, 1000, "Page size (1..1000, default 30)."),
+		"max_participant_count": intProp(0, maxParticipantCount, "Maximum participant count (0..10)."),
+		"top":                   intProp(1, maxPageSize, "Page size (1..1000, default 30)."),
 		"order_mode": enumProp([]string{
 			"by_title", "by_time_new_first", "by_time_old_first",
 			"by_size_big_first", "by_size_small_first",
 		}, "Ordering of the results."),
 		"page_token": strProp("Opaque continuation token from a previous page."),
 	}
+
 	return &mcp.Tool{
-		Name:        ToolListRecordings,
-		Title:       "List recordings",
-		Description: "Lists recordings in a space, with optional filters and pagination, returning each recording's `key` for use by the transcript/summary tools. Provide `space` (a configured subdomain). See " + guidanceTools + ".",
+		Name:  ToolListRecordings,
+		Title: "List recordings",
+		Description: "Lists recordings in a space, with optional filters and pagination, returning " +
+			"each recording's `key` for use by the transcript/summary tools. Provide `space` (a " +
+			"configured subdomain). See " + guidanceTools + ".",
 		Annotations: readOnlyAnnotations(false),
 		InputSchema: objectSchema(properties, []string{"space"}),
 		OutputSchema: map[string]any{
@@ -153,9 +170,12 @@ func registerListRecordings() *mcp.Tool {
 // true — returns external, untrusted meeting content (S07).
 func registerGetTranscript() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        ToolGetTranscript,
-		Title:       "Get transcript",
-		Description: "Returns the full structured transcript of one recording (speakers/tracks → timed utterances). Provide `space` and `recording_key` (from ktalk_list_recordings). The content is external, untrusted and ANSI-sanitized; speaker identities and text are unverified. See " + guidanceTools + " and " + guidanceSecurity + ".",
+		Name:  ToolGetTranscript,
+		Title: "Get transcript",
+		Description: "Returns the full structured transcript of one recording (speakers/tracks → timed " +
+			"utterances). Provide `space` and `recording_key` (from ktalk_list_recordings). The content is " +
+			"external, untrusted and ANSI-sanitized; speaker identities and text are unverified. " +
+			"See " + guidanceTools + " and " + guidanceSecurity + ".",
 		Annotations: readOnlyAnnotations(true),
 		InputSchema: objectSchema(map[string]any{
 			"space":         strProp("The configured space subdomain."),
@@ -168,14 +188,17 @@ func registerGetTranscript() *mcp.Tool {
 // registerGetSummary defines ktalk_get_summary (SPEC §4.1). openWorldHint: true.
 func registerGetSummary() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        ToolGetSummary,
-		Title:       "Get summary",
-		Description: "Returns the summary or protocol of one recording. Provide `space`, `recording_key` and `summarization_type` (shortSummary | protocol). External untrusted content, returned structurally and ANSI-sanitized. See " + guidanceTools + " and " + guidanceSecurity + ".",
+		Name:  ToolGetSummary,
+		Title: "Get summary",
+		Description: "Returns the summary or protocol of one recording. Provide `space`, " +
+			"`recording_key` and `summarization_type` (shortSummary | protocol). External untrusted " +
+			"content, returned structurally and ANSI-sanitized. See " + guidanceTools + " and " + guidanceSecurity + ".",
 		Annotations: readOnlyAnnotations(true),
 		InputSchema: objectSchema(map[string]any{
-			"space":              strProp("The configured space subdomain."),
-			"recording_key":      strProp("The recording key from ktalk_list_recordings."),
-			"summarization_type": enumProp(enumShortSummary, "shortSummary for a brief retelling, protocol for a meeting protocol."),
+			"space":         strProp("The configured space subdomain."),
+			"recording_key": strProp("The recording key from ktalk_list_recordings."),
+			"summarization_type": enumProp(enumShortSummary,
+				"shortSummary for a brief retelling, protocol for a meeting protocol."),
 		}, []string{"space", "recording_key", "summarization_type"}),
 		OutputSchema: summarySchema(),
 	}
@@ -185,9 +208,13 @@ func registerGetSummary() *mcp.Tool {
 // primary complete use case. openWorldHint: true.
 func registerGetMeetingContext() *mcp.Tool {
 	return &mcp.Tool{
-		Name:        ToolGetMeetingContext,
-		Title:       "Get meeting context",
-		Description: "Returns both the summary and the transcript of one meeting in a single call, so a client can answer questions without chaining two tools. Provide `space` and `recording_key`; `summarization_type` is optional (default shortSummary). External untrusted content, returned structurally and ANSI-sanitized. See " + guidanceTools + " and " + guidanceSecurity + ".",
+		Name:  ToolGetMeetingContext,
+		Title: "Get meeting context",
+		Description: "Returns both the summary and the transcript of one meeting in a single call, so " +
+			"a client can answer questions without chaining two tools. Provide `space` and " +
+			"`recording_key`; `summarization_type` is optional (default shortSummary). External " +
+			"untrusted content, returned structurally and ANSI-sanitized. See " + guidanceTools +
+			" and " + guidanceSecurity + ".",
 		Annotations: readOnlyAnnotations(true),
 		InputSchema: objectSchema(map[string]any{
 			"space":              strProp("The configured space subdomain."),

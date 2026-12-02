@@ -53,6 +53,7 @@ type ToolHandlerFactory struct {
 // *mcp.Tool from RegisteredTools() via mcp.Server.AddTool.
 func NewHandler(uc *UseCases, logger AccessLogger) mcp.ToolHandler {
 	f := &ToolHandlerFactory{uc: uc, logger: logger}
+
 	return f.handle
 }
 
@@ -84,37 +85,41 @@ func (f *ToolHandlerFactory) handle(ctx context.Context, req *mcp.CallToolReques
 			Outcome:  outcome,
 		})
 	}
+
 	return result, err
 }
 
 // dispatch routes a tools/call to the matching use case.
-func dispatch(ctx context.Context, uc *UseCases, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func dispatch(ctx context.Context, useCases *UseCases, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	switch req.Params.Name {
 	case ToolListSpaces:
-		return handleListSpaces(ctx, uc)
+		return handleListSpaces(ctx, useCases)
 	case ToolListRecordings:
-		return handleListRecordings(ctx, uc, req)
+		return handleListRecordings(ctx, useCases, req)
 	case ToolGetTranscript:
-		return handleGetTranscript(ctx, uc, req)
+		return handleGetTranscript(ctx, useCases, req)
 	case ToolGetSummary:
-		return handleGetSummary(ctx, uc, req)
+		return handleGetSummary(ctx, useCases, req)
 	case ToolGetMeetingContext:
-		return handleGetMeetingContext(ctx, uc, req)
+		return handleGetMeetingContext(ctx, useCases, req)
 	default:
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: fmt.Sprintf("unknown tool %q", req.Params.Name)}
 	}
 }
 
-func handleListSpaces(_ context.Context, uc *UseCases) (*mcp.CallToolResult, error) {
-	spaces := uc.ListSpaces()
+func handleListSpaces(_ context.Context, useCases *UseCases) (*mcp.CallToolResult, error) {
+	spaces := useCases.ListSpaces()
 	out := listSpacesOutput{Spaces: make([]string, 0, len(spaces))}
 	for _, s := range spaces {
 		out.Spaces = append(out.Spaces, s.String())
 	}
+
 	return successResult(out)
 }
 
-func handleListRecordings(ctx context.Context, uc *UseCases, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func handleListRecordings(ctx context.Context, useCases *UseCases,
+	req *mcp.CallToolRequest,
+) (*mcp.CallToolResult, error) {
 	var args listRecordingsArgs
 	if err := unmarshalArgs(req, &args); err != nil {
 		return nil, invalidParams(err.Error())
@@ -129,46 +134,54 @@ func handleListRecordings(ctx context.Context, uc *UseCases, req *mcp.CallToolRe
 		OrderMode:           domain.OrderMode(args.OrderMode),
 		PageToken:           args.PageToken,
 	}
-	list, err := uc.ListRecordings(ctx, args.Space, filter)
+	list, err := useCases.ListRecordings(ctx, args.Space, filter)
 	if err != nil {
 		return errorResult(err)
 	}
+
 	return successResult(list)
 }
 
-func handleGetTranscript(ctx context.Context, uc *UseCases, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func handleGetTranscript(ctx context.Context, useCases *UseCases,
+	req *mcp.CallToolRequest,
+) (*mcp.CallToolResult, error) {
 	var args recordingKeyArgs
 	if err := unmarshalArgs(req, &args); err != nil {
 		return nil, invalidParams(err.Error())
 	}
-	tr, err := uc.GetTranscript(ctx, args.Space, args.RecordingKey)
+	tr, err := useCases.GetTranscript(ctx, args.Space, args.RecordingKey)
 	if err != nil {
 		return errorResult(err)
 	}
+
 	return successResult(tr)
 }
 
-func handleGetSummary(ctx context.Context, uc *UseCases, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func handleGetSummary(ctx context.Context, useCases *UseCases, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	var args summaryArgs
 	if err := unmarshalArgs(req, &args); err != nil {
 		return nil, invalidParams(err.Error())
 	}
-	sm, err := uc.GetSummary(ctx, args.Space, args.RecordingKey, args.SummarizationType)
+	sm, err := useCases.GetSummary(ctx, args.Space, args.RecordingKey, args.SummarizationType)
 	if err != nil {
 		return errorResult(err)
 	}
+
 	return successResult(sm)
 }
 
-func handleGetMeetingContext(ctx context.Context, uc *UseCases, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func handleGetMeetingContext(ctx context.Context, useCases *UseCases,
+	req *mcp.CallToolRequest,
+) (*mcp.CallToolResult, error) {
 	var args meetingContextArgs
 	if err := unmarshalArgs(req, &args); err != nil {
 		return nil, invalidParams(err.Error())
 	}
-	mc, err := uc.GetMeetingContext(ctx, args.Space, args.RecordingKey, args.SummarizationType)
+	mc, err := useCases.GetMeetingContext(ctx, args.Space, args.RecordingKey, args.SummarizationType)
 	if err != nil {
 		return errorResult(err)
 	}
+
 	return successResult(mc)
 }
 
@@ -178,24 +191,25 @@ func handleGetMeetingContext(ctx context.Context, uc *UseCases, req *mcp.CallToo
 // transient, upstream) is returned to the model as a tool error with
 // IsError=true.
 func errorResult(err error) (*mcp.CallToolResult, error) {
-	var ve *ValidationError
-	if errors.As(err, &ve) {
+	if ve, ok := errors.AsType[*ValidationError](err); ok {
 		return nil, invalidParams(ve.Error())
 	}
 	res := &mcp.CallToolResult{}
 	res.SetError(err)
+
 	return res, nil
 }
 
 // successResult builds a concrete object result (SPEC §4 S09/N47 — never a bare
 // boolean): a JSON text content block plus the structured content object.
 func successResult(out any) (*mcp.CallToolResult, error) {
-	b, err := json.Marshal(out)
+	data, err := json.Marshal(out)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling output: %w", err)
 	}
+
 	return &mcp.CallToolResult{
-		Content:           []mcp.Content{&mcp.TextContent{Text: string(b)}},
+		Content:           []mcp.Content{&mcp.TextContent{Text: string(data)}},
 		StructuredContent: out,
 	}, nil
 }
@@ -216,6 +230,7 @@ func unmarshalArgs(req *mcp.CallToolRequest, out any) error {
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("invalid arguments: %w", err)
 	}
+
 	return nil
 }
 
@@ -231,6 +246,7 @@ func redactedArgs(raw json.RawMessage) map[string]any {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return map[string]any{}
 	}
+
 	return m
 }
 

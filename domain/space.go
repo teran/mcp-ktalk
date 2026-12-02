@@ -38,11 +38,13 @@ type Space string
 
 // NewSpace validates s and returns a Space value, or ErrInvalidSpace if s is
 // not a well-formed, length-bounded single lowercase DNS label.
-func NewSpace(s string) (Space, error) {
-	if !spaceLabelRE.MatchString(s) {
-		return "", fmt.Errorf("%w: %q is not a single lowercase DNS label (1-%d chars, alphanumeric/hyphen, not starting or ending with a hyphen)", ErrInvalidSpace, s, MaxSpaceLen)
+func NewSpace(input string) (Space, error) {
+	if !spaceLabelRE.MatchString(input) {
+		return "", fmt.Errorf("%w: %q is not a single lowercase DNS label (1-%d chars, "+
+			"alphanumeric/hyphen, not starting or ending with a hyphen)", ErrInvalidSpace, input, MaxSpaceLen)
 	}
-	return Space(s), nil
+
+	return Space(input), nil
 }
 
 // Valid reports whether s is a well-formed, length-bounded single lowercase DNS

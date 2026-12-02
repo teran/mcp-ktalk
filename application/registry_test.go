@@ -79,7 +79,8 @@ func TestRegisteredTools_RequiredParams(t *testing.T) {
 		required, _ := s["required"].([]any)
 		got := make([]string, 0, len(required))
 		for _, r := range required {
-			got = append(got, r.(string))
+			v, _ := r.(string)
+			got = append(got, v)
 		}
 		want := wantRequired[tool.Name]
 		if !equalStrings(got, want) {
@@ -95,12 +96,12 @@ func TestRegisteredTools_SummarizationTypeEnum(t *testing.T) {
 				continue
 			}
 			s := asSchema(t, tool)
-			props := s["properties"].(map[string]any)
+			props, _ := s["properties"].(map[string]any)
 			st, ok := props["summarization_type"].(map[string]any)
 			if !ok {
 				t.Fatalf("%s: no summarization_type property", tool.Name)
 			}
-			enum := st["enum"].([]any)
+			enum, _ := st["enum"].([]any)
 			if len(enum) != 2 || enum[0] != "shortSummary" || enum[1] != "protocol" {
 				t.Errorf("%s: summarization_type enum = %v, want [shortSummary protocol]", tool.Name, enum)
 			}
@@ -137,7 +138,11 @@ func TestRegisteredTools_DescriptionsReferenceGuidance(t *testing.T) {
 
 func TestToolNameConstantsUnique(t *testing.T) {
 	seen := map[string]bool{}
-	for _, n := range []string{ToolListSpaces, ToolListRecordings, ToolGetTranscript, ToolGetSummary, ToolGetMeetingContext} {
+	names := []string{
+		ToolListSpaces, ToolListRecordings, ToolGetTranscript,
+		ToolGetSummary, ToolGetMeetingContext,
+	}
+	for _, n := range names {
 		if seen[n] {
 			t.Errorf("duplicate tool name constant %q", n)
 		}
@@ -160,6 +165,7 @@ func asSchema(t *testing.T, tool *mcp.Tool) map[string]any {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatalf("%s: unmarshal input schema: %v", tool.Name, err)
 	}
+
 	return m
 }
 
@@ -172,16 +178,18 @@ func equalStrings(a, b []string) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
 func contains(s, sub string) bool {
-	return len(s) >= len(sub) && (func() bool {
+	return len(s) >= len(sub) && func() bool {
 		for i := 0; i+len(sub) <= len(s); i++ {
 			if s[i:i+len(sub)] == sub {
 				return true
 			}
 		}
+
 		return false
-	})()
+	}()
 }

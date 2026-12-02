@@ -32,12 +32,13 @@ func newEnabled(t *testing.T, mutate func(*config.Config)) (*Logger, string) {
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	lg, err := New(cfg, testInfo())
+	logger, err := New(cfg, testInfo())
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
-	t.Cleanup(func() { _ = lg.Close() })
-	return lg, path
+	t.Cleanup(func() { _ = logger.Close() })
+
+	return logger, path
 }
 
 func readFile(t *testing.T, path string) string {
@@ -46,34 +47,35 @@ func readFile(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatalf("ReadFile(%s) error: %v", path, err)
 	}
+
 	return string(b)
 }
 
 func TestNewDisabledWritesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "access.log")
-	lg, err := New(config.Config{Token: "t", LogLevel: "", LogFilename: path}, testInfo())
+	logger, err := New(config.Config{Token: "t", LogLevel: "", LogFilename: path}, testInfo())
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
-	if lg.Enabled() {
+	if logger.Enabled() {
 		t.Fatal("Enabled() = true, want false for unset LOG_LEVEL")
 	}
 	// nothing may create the file
-	lg.AccessLog(context.Background(), AccessLogEvent{Tool: "t", Args: map[string]any{"x": 1}})
-	lg.Banner()
-	lg.LogTools([]Tool{{Name: "t"}})
-	lg.SDKLogger().Info("should not be written")
+	logger.AccessLog(context.Background(), AccessLogEvent{Tool: "t", Args: map[string]any{"x": 1}})
+	logger.Banner()
+	logger.LogTools([]Tool{{Name: "t"}})
+	logger.SDKLogger().Info("should not be written")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("log file %s should not exist when logging disabled, stat err=%v", path, err)
 	}
-	if err := lg.Close(); err != nil {
+	if err := logger.Close(); err != nil {
 		t.Fatalf("Close() on disabled logger: %v", err)
 	}
 }
 
 func TestNewEnabledCreatesFileChmod600(t *testing.T) {
-	lg, path := newEnabled(t, nil)
-	if !lg.Enabled() {
+	logger, path := newEnabled(t, nil)
+	if !logger.Enabled() {
 		t.Fatal("Enabled() = false, want true")
 	}
 	fi, err := os.Stat(path)
@@ -83,32 +85,35 @@ func TestNewEnabledCreatesFileChmod600(t *testing.T) {
 	if perm := fi.Mode().Perm(); perm != 0o600 {
 		t.Fatalf("file mode = %o, want 600", perm)
 	}
-	_ = lg
+	_ = logger
 }
 
 func TestNewInvalidLogLevel(t *testing.T) {
-	_, err := New(config.Config{Token: "t", LogLevel: "bogus", LogFilename: filepath.Join(t.TempDir(), "x.log")}, testInfo())
+	_, err := New(config.Config{
+		Token: "t", LogLevel: "bogus",
+		LogFilename: filepath.Join(t.TempDir(), "x.log"),
+	}, testInfo())
 	if err == nil {
 		t.Fatal("New() with invalid LOG_LEVEL: expected error, got nil")
 	}
 }
 
 func TestAccessLogRedactsSecretAndThreadsRequestID(t *testing.T) {
-	lg, path := newEnabled(t, nil)
+	logger, path := newEnabled(t, nil)
 	const secret = "talkusr.supersecretpat"
 	args := map[string]any{
 		"space":      "acme",
 		"auth_token": config.Config{Token: secret, Spaces: nil},
 	}
 	ctx := WithRequestID(context.Background(), "req-123")
-	lg.AccessLog(ctx, AccessLogEvent{
+	logger.AccessLog(ctx, AccessLogEvent{
 		Tool:     "ktalk_get_transcript",
 		Args:     args,
 		Source:   "STDIO",
 		Outcome:  "ok",
 		Duration: 1500 * time.Microsecond,
 	})
-	_ = lg.Close()
+	_ = logger.Close()
 	out := readFile(t, path)
 
 	if strings.Contains(out, secret) {
@@ -228,7 +233,10 @@ func TestLogTools(t *testing.T) {
 
 func TestJSONFormat(t *testing.T) {
 	lg, path := newEnabled(t, func(c *config.Config) { c.LogFormat = "json" })
-	lg.AccessLog(context.Background(), AccessLogEvent{Tool: "t", Args: map[string]any{"a": 1}, Source: "STDIO", Outcome: "ok", Duration: time.Millisecond})
+	lg.AccessLog(context.Background(), AccessLogEvent{
+		Tool: "t", Args: map[string]any{"a": 1}, Source: "STDIO", Outcome: "ok",
+		Duration: time.Millisecond,
+	})
 	_ = lg.Close()
 	out := readFile(t, path)
 	line := strings.TrimSpace(out)
@@ -251,14 +259,14 @@ func TestRequestIDContextRoundTrip(t *testing.T) {
 }
 
 func TestNewRequestID(t *testing.T) {
-	a := NewRequestID()
-	if a == "" {
+	requestID := NewRequestID()
+	if requestID == "" {
 		t.Fatal("NewRequestID() empty")
 	}
-	if !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(a) {
-		t.Fatalf("NewRequestID() = %q, want 16 hex chars", a)
+	if !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(requestID) {
+		t.Fatalf("NewRequestID() = %q, want 16 hex chars", requestID)
 	}
-	if b := NewRequestID(); a == b {
+	if b := NewRequestID(); requestID == b {
 		t.Fatal("two NewRequestID() calls produced the same id")
 	}
 }
@@ -281,13 +289,13 @@ func TestEntryWithRequestIDField(t *testing.T) {
 
 func TestSDKLoggerAllLevels(t *testing.T) {
 	// level=debug so every slog level writes through
-	lg, path := newEnabled(t, func(c *config.Config) { c.LogLevel = "debug" })
-	sdk := lg.SDKLogger()
+	logger, path := newEnabled(t, func(c *config.Config) { c.LogLevel = "debug" })
+	sdk := logger.SDKLogger()
 	sdk.Log(context.Background(), slog.LevelDebug, "dbg-msg")
 	sdk.Log(context.Background(), slog.LevelInfo, "inf-msg")
 	sdk.Log(context.Background(), slog.LevelWarn, "wrn-msg")
 	sdk.Log(context.Background(), slog.LevelError, "err-msg")
-	_ = lg.Close()
+	_ = logger.Close()
 	out := readFile(t, path)
 	for _, want := range []string{"dbg-msg", "inf-msg", "wrn-msg", "err-msg"} {
 		if !strings.Contains(out, want) {
@@ -332,7 +340,10 @@ func TestNewChmodError(t *testing.T) {
 	orig := chmodFile
 	chmodFile = func(string, os.FileMode) error { return errors.New("chmod denied") }
 	t.Cleanup(func() { chmodFile = orig })
-	_, err := New(config.Config{Token: "t", LogLevel: "info", LogFilename: filepath.Join(t.TempDir(), "x.log")}, testInfo())
+	_, err := New(config.Config{
+		Token: "t", LogLevel: "info",
+		LogFilename: filepath.Join(t.TempDir(), "x.log"),
+	}, testInfo())
 	if err == nil {
 		t.Fatal("New() with failing chmod: expected error, got nil")
 	}

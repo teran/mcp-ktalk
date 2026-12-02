@@ -53,7 +53,7 @@ func TestSummarizationTypeString(t *testing.T) {
 }
 
 func TestSummaryConstruction(t *testing.T) {
-	s := Summary{
+	summary := Summary{
 		SummaryID:           "s1",
 		Status:              "completed",
 		StartedAt:           "2024-01-01T09:00:00Z",
@@ -67,13 +67,13 @@ func TestSummaryConstruction(t *testing.T) {
 		},
 	}
 
-	if s.SummaryID != "s1" || s.Status != "completed" || !s.CanChangeVisibility {
-		t.Fatalf("summary fields mismatch: %+v", s)
+	if summary.SummaryID != "s1" || summary.Status != "completed" || !summary.CanChangeVisibility {
+		t.Fatalf("summary fields mismatch: %+v", summary)
 	}
-	if len(s.Chunks) != 1 || s.Chunks[0].Text != "outcome" {
-		t.Fatalf("chunks mismatch: %+v", s.Chunks)
+	if len(summary.Chunks) != 1 || summary.Chunks[0].Text != "outcome" {
+		t.Fatalf("chunks mismatch: %+v", summary.Chunks)
 	}
-	if s.Hidden {
+	if summary.Hidden {
 		t.Fatal("expected Hidden false")
 	}
 }

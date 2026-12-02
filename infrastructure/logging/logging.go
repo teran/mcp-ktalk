@@ -60,6 +60,12 @@ type AccessLogEvent struct {
 	Duration time.Duration
 }
 
+// logFileMode is the file mode applied to the log file (SPEC §9 L01: chmod 600).
+const logFileMode = 0o600
+
+// requestIDByteLen is the number of random bytes backing a request id (16 hex chars).
+const requestIDByteLen = 8
+
 // Logger wraps the logrus logger. When logging is disabled it is a no-op: it
 // holds no file handle, writes nothing, and Enabled() reports false.
 type Logger struct {
@@ -80,35 +86,36 @@ func New(cfg config.Config, info Info) (*Logger, error) {
 		return &Logger{enabled: false, version: info.Version, commit: info.Commit, timestamp: info.Timestamp}, nil
 	}
 
-	l := logrus.New()
+	logger := logrus.New()
 	switch cfg.LogFormat {
 	case "json":
-		l.SetFormatter(&logrus.JSONFormatter{})
+		logger.SetFormatter(&logrus.JSONFormatter{})
 	default:
-		l.SetFormatter(&logrus.TextFormatter{FullTimestamp: true})
+		logger.SetFormatter(&logrus.TextFormatter{FullTimestamp: true})
 	}
 
 	lvl, err := logrus.ParseLevel(cfg.LogLevel)
 	if err != nil {
 		return nil, fmt.Errorf("logging: invalid LOG_LEVEL %q: %w", cfg.LogLevel, err)
 	}
-	l.SetLevel(lvl)
+	logger.SetLevel(lvl)
 
-	f, err := os.OpenFile(cfg.LogFilename, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	file, err := os.OpenFile(cfg.LogFilename, os.O_CREATE|os.O_WRONLY|os.O_APPEND, logFileMode)
 	if err != nil {
 		return nil, fmt.Errorf("logging: open %s: %w", cfg.LogFilename, err)
 	}
-	if err := chmodFile(cfg.LogFilename, 0o600); err != nil {
-		_ = f.Close()
+	if err := chmodFile(cfg.LogFilename, logFileMode); err != nil {
+		_ = file.Close()
+
 		return nil, fmt.Errorf("logging: chmod %s: %w", cfg.LogFilename, err)
 	}
-	l.SetOutput(f)
+	logger.SetOutput(file)
 
 	return &Logger{
 		enabled:   true,
-		log:       l,
-		entry:     logrus.NewEntry(l),
-		file:      f,
+		log:       logger,
+		entry:     logrus.NewEntry(logger),
+		file:      file,
 		version:   info.Version,
 		commit:    info.Commit,
 		timestamp: info.Timestamp,
@@ -126,6 +133,7 @@ func (l *Logger) Close() error {
 	}
 	err := l.file.Close()
 	l.file = nil
+
 	return err
 }
 
@@ -153,6 +161,7 @@ func (l *Logger) SDKLogger() *slog.Logger {
 	if !l.enabled {
 		return slog.New(slog.DiscardHandler)
 	}
+
 	return slog.New(&slogToLogrus{entry: l.baseEntry().WithField("component", "sdk")})
 }
 
@@ -173,20 +182,20 @@ func (l *Logger) LogTools(tools []Tool) {
 // AccessLog emits the per-tool-call access-log info record (SPEC §9 L08).
 // Args are redacted via redact.Redact before serialization, so a secret:true
 // PAT value never appears (SPEC §9 L05, V2, domain-N1).
-func (l *Logger) AccessLog(ctx context.Context, ev AccessLogEvent) {
+func (l *Logger) AccessLog(ctx context.Context, event AccessLogEvent) {
 	if !l.enabled {
 		return
 	}
 	args := "[unserializable]"
-	if b, err := json.Marshal(redact.Redact(ev.Args)); err == nil {
+	if b, err := json.Marshal(redact.Redact(event.Args)); err == nil {
 		args = string(b)
 	}
 	l.Entry(ctx).WithFields(logrus.Fields{
-		"tool":     ev.Tool,
+		"tool":     event.Tool,
 		"args":     args,
-		"source":   ev.Source,
-		"outcome":  ev.Outcome,
-		"duration": ev.Duration.String(),
+		"source":   event.Source,
+		"outcome":  event.Outcome,
+		"duration": event.Duration.String(),
 	}).Info("tool call")
 }
 
@@ -201,6 +210,7 @@ func (l *Logger) Entry(ctx context.Context) *logrus.Entry {
 	if id := RequestIDFromContext(ctx); id != "" {
 		e = e.WithField("request_id", id)
 	}
+
 	return e
 }
 
@@ -216,6 +226,7 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 // RequestIDFromContext returns the request id threaded in ctx, or "" if none.
 func RequestIDFromContext(ctx context.Context) string {
 	id, _ := ctx.Value(reqIDKey{}).(string)
+
 	return id
 }
 
@@ -227,11 +238,12 @@ var cryptoRand = rand.Reader
 // NewRequestID generates a fresh random request id (16 hex chars). It falls
 // back to a time-based id if the entropy source fails (effectively impossible).
 func NewRequestID() string {
-	b := make([]byte, 8)
-	if _, err := io.ReadFull(cryptoRand, b); err != nil {
+	buf := make([]byte, requestIDByteLen)
+	if _, err := io.ReadFull(cryptoRand, buf); err != nil {
 		return fmt.Sprintf("%d", time.Now().UnixNano())
 	}
-	return hex.EncodeToString(b)
+
+	return hex.EncodeToString(buf)
 }
 
 // NewContext returns a copy of ctx with a fresh request id threaded in.
@@ -263,19 +275,21 @@ func (h *slogToLogrus) Handle(ctx context.Context, rec slog.Record) error {
 	}
 	rec.Attrs(func(a slog.Attr) bool {
 		fields[a.Key] = a.Value.Any()
+
 		return true
 	})
-	e := h.entry.WithFields(fields)
+	entry := h.entry.WithFields(fields)
 	switch {
 	case rec.Level <= slog.LevelDebug:
-		e.Debug(rec.Message)
+		entry.Debug(rec.Message)
 	case rec.Level <= slog.LevelInfo:
-		e.Info(rec.Message)
+		entry.Info(rec.Message)
 	case rec.Level <= slog.LevelWarn:
-		e.Warn(rec.Message)
+		entry.Warn(rec.Message)
 	default:
-		e.Error(rec.Message)
+		entry.Error(rec.Message)
 	}
+
 	return nil
 }
 
@@ -283,6 +297,7 @@ func (h *slogToLogrus) WithAttrs(attrs []slog.Attr) slog.Handler {
 	merged := make([]slog.Attr, 0, len(h.attrs)+len(attrs))
 	merged = append(merged, h.attrs...)
 	merged = append(merged, attrs...)
+
 	return &slogToLogrus{entry: h.entry, attrs: merged, group: h.group}
 }
 
@@ -290,13 +305,13 @@ func (h *slogToLogrus) WithGroup(name string) slog.Handler {
 	return &slogToLogrus{entry: h.entry, attrs: h.attrs, group: h.group + name + "."}
 }
 
-func toLogrusLevel(l slog.Level) logrus.Level {
+func toLogrusLevel(level slog.Level) logrus.Level {
 	switch {
-	case l <= slog.LevelDebug:
+	case level <= slog.LevelDebug:
 		return logrus.DebugLevel
-	case l <= slog.LevelInfo:
+	case level <= slog.LevelInfo:
 		return logrus.InfoLevel
-	case l <= slog.LevelWarn:
+	case level <= slog.LevelWarn:
 		return logrus.WarnLevel
 	default:
 		return logrus.ErrorLevel

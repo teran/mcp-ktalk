@@ -3,7 +3,7 @@ package domain
 import "testing"
 
 func TestTranscriptConstruction(t *testing.T) {
-	tr := Transcript{
+	transcript := Transcript{
 		Status:        "completed",
 		StatusMessage: "ok",
 		TranscriptID:  "t1",
@@ -31,21 +31,21 @@ func TestTranscriptConstruction(t *testing.T) {
 		},
 	}
 
-	if tr.Status != "completed" || tr.TranscriptID != "t1" {
-		t.Fatalf("transcript fields mismatch: %+v", tr)
+	if transcript.Status != "completed" || transcript.TranscriptID != "t1" {
+		t.Fatalf("transcript fields mismatch: %+v", transcript)
 	}
-	if len(tr.Tracks) != 1 || tr.Tracks[0].Speaker != "Alice" {
-		t.Fatalf("tracks mismatch: %+v", tr.Tracks)
+	if len(transcript.Tracks) != 1 || transcript.Tracks[0].Speaker != "Alice" {
+		t.Fatalf("tracks mismatch: %+v", transcript.Tracks)
 	}
-	chunk := tr.Tracks[0].Chunks[0]
+	chunk := transcript.Tracks[0].Chunks[0]
 	if chunk.ChunkID != "c1" || chunk.EndTimeOffsetInMillis != 1500 || chunk.Text != "hello" {
 		t.Fatalf("chunk mismatch: %+v", chunk)
 	}
 	if len(chunk.Words) != 1 || chunk.Words[0].Text != "hello" {
 		t.Fatalf("words mismatch: %+v", chunk.Words)
 	}
-	if len(tr.Errors) != 1 || tr.Errors[0].Code != "E1" {
-		t.Fatalf("errors mismatch: %+v", tr.Errors)
+	if len(transcript.Errors) != 1 || transcript.Errors[0].Code != "E1" {
+		t.Fatalf("errors mismatch: %+v", transcript.Errors)
 	}
 }
 

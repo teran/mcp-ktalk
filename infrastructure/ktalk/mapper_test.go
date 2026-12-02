@@ -53,7 +53,7 @@ func TestContainsEscape(t *testing.T) {
 }
 
 func TestMapTranscript(t *testing.T) {
-	in := talkTranscript{
+	input := talkTranscript{
 		Status:        "ok\x1b[31m",
 		StatusMessage: "all good\x1b[0m",
 		TranscriptID:  "id-1",
@@ -78,7 +78,7 @@ func TestMapTranscript(t *testing.T) {
 		Errors: []talkError{{Code: "E1", Message: "noise\x1b[K"}},
 	}
 
-	out := mapTranscript(in)
+	out := mapTranscript(input)
 	if out.Status != "ok" {
 		t.Fatalf("Status = %q, want ok", out.Status)
 	}
@@ -117,7 +117,7 @@ func TestMapTranscriptEmpty(t *testing.T) {
 }
 
 func TestMapSummary(t *testing.T) {
-	in := talkSummary{
+	input := talkSummary{
 		SummaryID:           "s1",
 		Status:              "done",
 		StartedAt:           "2026-01-01T00:00:00Z",
@@ -131,7 +131,7 @@ func TestMapSummary(t *testing.T) {
 		},
 	}
 
-	out := mapSummary(in)
+	out := mapSummary(input)
 	if out.HiddenReason != "manual" {
 		t.Fatalf("HiddenReason = %q, want manual", out.HiddenReason)
 	}
@@ -148,7 +148,7 @@ func TestMapSummary(t *testing.T) {
 
 func TestMapRecordingList(t *testing.T) {
 	next := "next-token"
-	in := talkRecordingList{
+	input := talkRecordingList{
 		Recordings: []talkRecording{
 			{
 				Key:               "k1",
@@ -169,7 +169,7 @@ func TestMapRecordingList(t *testing.T) {
 		NextPageToken: &next,
 	}
 
-	out := mapRecordingList(in)
+	out := mapRecordingList(input)
 	if out.Recordings[0].Title != "Standup" {
 		t.Fatalf("Title = %q, want Standup", out.Recordings[0].Title)
 	}
@@ -207,7 +207,8 @@ func TestUpstreamStructTags(t *testing.T) {
 	// Sanity: the upstream structs decode from the exact JSON keys the domain
 	// models use, so a full round-trip through encoding/json works for the
 	// client path.
-	raw := `{"status":"ok","status_message":"","tracks":[{"track_id":"t","speaker":"s","chunks":[{"chunk_id":"c","text":"hi","words":[]}]}],"errors":[],"transcript_id":"id"}`
+	raw := `{"status":"ok","status_message":"","tracks":[{"track_id":"t","speaker":"s",` +
+		`"chunks":[{"chunk_id":"c","text":"hi","words":[]}]}],"errors":[],"transcript_id":"id"}`
 	var up talkTranscript
 	if err := json.Unmarshal([]byte(raw), &up); err != nil {
 		t.Fatalf("unmarshal: %v", err)

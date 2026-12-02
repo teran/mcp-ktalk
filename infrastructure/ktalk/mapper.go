@@ -99,78 +99,93 @@ type talkParticipant struct {
 
 // --- Sanitization (SPEC §7 S09, S14 V5) ---
 
+// Control/ANSI byte constants used by the sanitizer.
+const (
+	escByte         = 0x1b // ESC — starts an ANSI escape sequence
+	belByte         = 0x07 // BEL — terminates an OSC sequence
+	delByte         = 0x7f // DEL — a control character to drop
+	csiMinByte      = 0x40 // lowest final byte of a CSI sequence
+	csiMaxByte      = 0x7e // highest final byte of a CSI sequence
+	ctrlMaxByte     = 0x20 // bytes below this (plus DEL) are control characters
+	escapePrefixLen = 2    // ESC plus the '[' / ']' introducer
+)
+
 // sanitize strips ANSI escape sequences (CSI "ESC [", OSC "ESC ]") and control
 // characters from a free-text string. It is applied to every untrusted text
 // field before it reaches the model host, so control sequences cannot corrupt
 // the model's output stream. A string with nothing to strip is returned
 // unchanged (alloc-free fast path).
-func sanitize(s string) string {
-	if s == "" {
-		return s
-	}
-	if !containsEscape(s) {
-		return s
+func sanitize(input string) string {
+	if input == "" || !containsEscape(input) {
+		return input
 	}
 
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); {
-		c := s[i]
-		if c == 0x1b { // ESC
-			// CSI: ESC [ ... final byte in 0x40..0x7e
-			if i+1 < len(s) && s[i+1] == '[' {
-				j := i + 2
-				for j < len(s) && (s[j] < 0x40 || s[j] > 0x7e) {
-					j++
-				}
-				if j < len(s) {
-					j++ // consume the final byte
-				}
-				i = j
-				continue
-			}
-			// OSC: ESC ] ... BEL (0x07) or ST (ESC \)
-			if i+1 < len(s) && s[i+1] == ']' {
-				j := i + 2
-				for j < len(s) && s[j] != 0x07 {
-					if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
-						break
-					}
-					j++
-				}
-				if j < len(s) && s[j] == 0x07 {
-					j++ // consume BEL
-				} else if j+1 < len(s) && s[j] == 0x1b && s[j+1] == '\\' {
-					j += 2 // consume ST
-				}
-				i = j
-				continue
-			}
-			// Bare ESC not followed by '[' or ']': drop it.
-			i++
-			continue
+	var builder strings.Builder
+	builder.Grow(len(input))
+	for index := 0; index < len(input); {
+		char := input[index]
+		switch {
+		case char == escByte:
+			index = skipEscapeSequence(input, index)
+		case char < ctrlMaxByte || char == delByte:
+			index++
+		default:
+			builder.WriteByte(char)
+			index++
 		}
-		if c < 0x20 || c == 0x7f {
-			// Control character: drop.
-			i++
-			continue
-		}
-		b.WriteByte(c)
-		i++
 	}
-	return b.String()
+
+	return builder.String()
+}
+
+// skipEscapeSequence consumes the ANSI escape sequence beginning at index
+// (input[index] must be ESC) and returns the index just past it. It handles CSI
+// ("ESC [ ..."), OSC ("ESC ] ... BEL|ST") and a bare ESC, which is dropped. The
+// returned index is always greater than index.
+func skipEscapeSequence(input string, index int) int {
+	// CSI: ESC [ ... final byte in csiMinByte..csiMaxByte.
+	if index+1 < len(input) && input[index+1] == '[' {
+		next := index + escapePrefixLen
+		for next < len(input) && (input[next] < csiMinByte || input[next] > csiMaxByte) {
+			next++
+		}
+		if next < len(input) {
+			next++ // consume the final byte
+		}
+
+		return next
+	}
+	// OSC: ESC ] ... BEL (belByte) or ST (ESC '\').
+	if index+1 < len(input) && input[index+1] == ']' {
+		next := index + escapePrefixLen
+		for next < len(input) && input[next] != belByte {
+			if input[next] == escByte && next+1 < len(input) && input[next+1] == '\\' {
+				break
+			}
+			next++
+		}
+		if next < len(input) && input[next] == belByte {
+			return next + 1 // consume BEL
+		}
+		if next+1 < len(input) && input[next] == escByte && input[next+1] == '\\' {
+			return next + escapePrefixLen // consume ST (ESC '\')
+		}
+	}
+	// Bare ESC not followed by '[' or ']': drop it.
+	return index + 1
 }
 
 // containsEscape reports whether s contains any byte that sanitize would act
 // on (ESC, control chars, DEL) — the cheap pre-check avoiding allocation on the
 // common clean-input path.
 func containsEscape(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == 0x1b || c < 0x20 || c == 0x7f {
+	for index := range len(s) {
+		ch := s[index]
+		if ch == escByte || ch < ctrlMaxByte || ch == delByte {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -178,37 +193,37 @@ func containsEscape(s string) bool {
 
 // mapTranscript copies the upstream transcript onto domain.Transcript with
 // sanitization applied to every free-text field.
-func mapTranscript(t talkTranscript) domain.Transcript {
+func mapTranscript(src talkTranscript) domain.Transcript {
 	out := domain.Transcript{
-		Status:        sanitize(t.Status),
-		StatusMessage: sanitize(t.StatusMessage),
-		TranscriptID:  sanitize(t.TranscriptID),
-		Errors:        make([]domain.Error, 0, len(t.Errors)),
-		Tracks:        make([]domain.Track, 0, len(t.Tracks)),
+		Status:        sanitize(src.Status),
+		StatusMessage: sanitize(src.StatusMessage),
+		TranscriptID:  sanitize(src.TranscriptID),
+		Errors:        make([]domain.Error, 0, len(src.Errors)),
+		Tracks:        make([]domain.Track, 0, len(src.Tracks)),
 	}
-	for _, te := range t.Errors {
+	for _, te := range src.Errors {
 		out.Errors = append(out.Errors, domain.Error{
 			Code:    sanitize(te.Code),
 			Message: sanitize(te.Message),
 		})
 	}
-	for _, tr := range t.Tracks {
+	for _, srcTrack := range src.Tracks {
 		track := domain.Track{
-			TrackID: sanitize(tr.TrackID),
-			Speaker: sanitize(tr.Speaker),
-			Chunks:  make([]domain.Chunk, 0, len(tr.Chunks)),
+			TrackID: sanitize(srcTrack.TrackID),
+			Speaker: sanitize(srcTrack.Speaker),
+			Chunks:  make([]domain.Chunk, 0, len(srcTrack.Chunks)),
 		}
-		for _, tc := range tr.Chunks {
+		for _, srcChunk := range srcTrack.Chunks {
 			chunk := domain.Chunk{
-				ChunkID:                 sanitize(tc.ChunkID),
-				TimeOffsetInMillis:      tc.TimeOffsetInMillis,
-				StartTimeOffsetInMillis: tc.StartTimeOffsetInMillis,
-				EndTimeOffsetInMillis:   tc.EndTimeOffsetInMillis,
-				Text:                    sanitize(tc.Text),
-				Confidence:              tc.Confidence,
-				Words:                   make([]domain.Word, 0, len(tc.Words)),
+				ChunkID:                 sanitize(srcChunk.ChunkID),
+				TimeOffsetInMillis:      srcChunk.TimeOffsetInMillis,
+				StartTimeOffsetInMillis: srcChunk.StartTimeOffsetInMillis,
+				EndTimeOffsetInMillis:   srcChunk.EndTimeOffsetInMillis,
+				Text:                    sanitize(srcChunk.Text),
+				Confidence:              srcChunk.Confidence,
+				Words:                   make([]domain.Word, 0, len(srcChunk.Words)),
 			}
-			for _, tw := range tc.Words {
+			for _, tw := range srcChunk.Words {
 				chunk.Words = append(chunk.Words, domain.Word{
 					Start:      tw.Start,
 					End:        tw.End,
@@ -220,44 +235,46 @@ func mapTranscript(t talkTranscript) domain.Transcript {
 		}
 		out.Tracks = append(out.Tracks, track)
 	}
+
 	return out
 }
 
 // mapSummary copies the upstream summary onto domain.Summary with sanitization
 // applied to free-text fields.
-func mapSummary(s talkSummary) domain.Summary {
+func mapSummary(src talkSummary) domain.Summary {
 	out := domain.Summary{
-		SummaryID:           sanitize(s.SummaryID),
-		Status:              sanitize(s.Status),
-		StartedAt:           sanitize(s.StartedAt),
-		Hidden:              s.Hidden,
-		HiddenReason:        sanitize(s.HiddenReason),
-		HiddenBy:            sanitize(s.HiddenBy),
-		HiddenAt:            sanitize(s.HiddenAt),
-		CanChangeVisibility: s.CanChangeVisibility,
-		Chunks:              make([]domain.SummaryChunk, 0, len(s.Chunks)),
+		SummaryID:           sanitize(src.SummaryID),
+		Status:              sanitize(src.Status),
+		StartedAt:           sanitize(src.StartedAt),
+		Hidden:              src.Hidden,
+		HiddenReason:        sanitize(src.HiddenReason),
+		HiddenBy:            sanitize(src.HiddenBy),
+		HiddenAt:            sanitize(src.HiddenAt),
+		CanChangeVisibility: src.CanChangeVisibility,
+		Chunks:              make([]domain.SummaryChunk, 0, len(src.Chunks)),
 	}
-	for _, sc := range s.Chunks {
+	for _, srcChunk := range src.Chunks {
 		out.Chunks = append(out.Chunks, domain.SummaryChunk{
-			Type:         sanitize(sc.Type),
-			Timestamp:    sanitize(sc.Timestamp),
-			Version:      sc.Version,
-			Text:         sanitize(sc.Text),
-			HiddenStatus: sanitize(sc.HiddenStatus),
+			Type:         sanitize(srcChunk.Type),
+			Timestamp:    sanitize(srcChunk.Timestamp),
+			Version:      srcChunk.Version,
+			Text:         sanitize(srcChunk.Text),
+			HiddenStatus: sanitize(srcChunk.HiddenStatus),
 		})
 	}
+
 	return out
 }
 
 // mapRecordingList copies the upstream recording list onto domain.RecordingList
 // with sanitization applied to metadata text fields.
-func mapRecordingList(r talkRecordingList) domain.RecordingList {
+func mapRecordingList(src talkRecordingList) domain.RecordingList {
 	out := domain.RecordingList{
-		Recordings:    make([]domain.Recording, 0, len(r.Recordings)),
-		NextPageToken: r.NextPageToken,
-		PrevPageToken: r.PrevPageToken,
+		Recordings:    make([]domain.Recording, 0, len(src.Recordings)),
+		NextPageToken: src.NextPageToken,
+		PrevPageToken: src.PrevPageToken,
 	}
-	for _, rec := range r.Recordings {
+	for _, rec := range src.Recordings {
 		recording := domain.Recording{
 			Key:               sanitize(rec.Key),
 			Title:             sanitize(rec.Title),
@@ -278,5 +295,6 @@ func mapRecordingList(r talkRecordingList) domain.RecordingList {
 		}
 		out.Recordings = append(out.Recordings, recording)
 	}
+
 	return out
 }

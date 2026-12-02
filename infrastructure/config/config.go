@@ -41,6 +41,7 @@ func Load() (Config, error) {
 	if err := envconfig.Process("", &cfg); err != nil {
 		return Config{}, err
 	}
+
 	return cfg, nil
 }
 
@@ -58,6 +59,7 @@ func (c Config) SpaceList() ([]domain.Space, error) {
 		}
 		spaces = append(spaces, s)
 	}
+
 	return spaces, nil
 }
 

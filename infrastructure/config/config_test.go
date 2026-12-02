@@ -143,20 +143,21 @@ func TestLoggingEnabled(t *testing.T) {
 
 func TestSecretFieldPresent(t *testing.T) {
 	// The secret:"true" tag must be on the Token field so redaction works.
-	f, ok := reflectStructField(Config{}, "Token")
+	field, ok := reflectStructField(Config{}, "Token")
 	if !ok {
 		t.Fatal("Token field not found")
 	}
-	if f.Tag.Get("secret") != "true" {
-		t.Fatalf("Token secret tag = %q, want true", f.Tag.Get("secret"))
+	if field.Tag.Get("secret") != "true" {
+		t.Fatalf("Token secret tag = %q, want true", field.Tag.Get("secret"))
 	}
-	if !strings.Contains(string(f.Tag), `envconfig:"KTALK_TOKEN"`) {
-		t.Fatalf("Token envconfig tag missing: %q", f.Tag)
+	if !strings.Contains(string(field.Tag), `envconfig:"KTALK_TOKEN"`) {
+		t.Fatalf("Token envconfig tag missing: %q", field.Tag)
 	}
 }
 
 func reflectStructField(s any, name string) (f reflect.StructField, ok bool) {
 	t := reflect.TypeOf(s)
 	field, found := t.FieldByName(name)
+
 	return field, found
 }

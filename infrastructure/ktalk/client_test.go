@@ -28,32 +28,37 @@ type mockTransport struct {
 func (m *mockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	m.mu.Lock()
 	m.got = append(m.got, req.Clone(req.Context()))
-	h := m.handler
+	handler := m.handler
 	m.mu.Unlock()
-	if h == nil {
+	if handler == nil {
 		return nil, errors.New("mockTransport: no handler configured")
 	}
-	return h(req)
+
+	return handler(req)
 }
 
 // requests returns a copy of the captured requests.
 func (m *mockTransport) requests() []*http.Request {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	return append([]*http.Request(nil), m.got...)
 }
 
 // newTestClient builds a Client whose underlying transport is the mock, with
 // the given handler and configured spaces.
-func newTestClient(t *testing.T, handler func(*http.Request) (*http.Response, error), spaces []domain.Space) (*Client, *mockTransport) {
+func newTestClient(t *testing.T, handler func(*http.Request) (*http.Response, error),
+	spaces []domain.Space,
+) (*Client, *mockTransport) {
 	t.Helper()
-	mt := &mockTransport{handler: handler}
-	c, err := NewClient("talkusr.testtoken", func() []domain.Space { return spaces }, "1.2.3",
-		WithHTTPClient(&http.Client{Transport: mt}))
+	transport := &mockTransport{handler: handler}
+	client, err := NewClient("talkusr.testtoken", func() []domain.Space { return spaces }, "1.2.3",
+		WithHTTPClient(&http.Client{Transport: transport}))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-	return c, mt
+
+	return client, transport
 }
 
 // jsonResponse builds a handler returning a JSON response with the given status
@@ -90,44 +95,46 @@ func testSpace(t *testing.T, s string) domain.Space {
 	if err != nil {
 		t.Fatalf("NewSpace(%q): %v", s, err)
 	}
+
 	return sp
 }
 
 func TestNewClientValidation(t *testing.T) {
-	sp := func() []domain.Space { return nil }
-	if _, err := NewClient("", sp, "1.0.0"); err == nil {
+	spaces := func() []domain.Space { return nil }
+	if _, err := NewClient("", spaces, "1.0.0"); err == nil {
 		t.Fatal("expected error for empty token")
 	}
 	if _, err := NewClient("tok", nil, "1.0.0"); err == nil {
 		t.Fatal("expected error for nil spaces provider")
 	}
-	if _, err := NewClient("tok", sp, ""); err == nil {
+	if _, err := NewClient("tok", spaces, ""); err == nil {
 		t.Fatal("expected error for empty app version")
 	}
 }
 
 func TestClientSetsAuthAndUserAgent(t *testing.T) {
-	c, mt := newTestClient(t, jsonResponse(200, `{"recordings":[],"next_page_token":null,"prev_page_token":null}`),
+	client, transport := newTestClient(t,
+		jsonResponse(200, `{"recordings":[],"next_page_token":null,"prev_page_token":null}`),
 		[]domain.Space{testSpace(t, "acme")})
 
 	ctx := WithRequestID(context.Background(), "req-123")
-	if _, err := c.ListRecordings(ctx, testSpace(t, "acme"), domain.ListRecordingsFilter{}); err != nil {
+	if _, err := client.ListRecordings(ctx, testSpace(t, "acme"), domain.ListRecordingsFilter{}); err != nil {
 		t.Fatalf("ListRecordings: %v", err)
 	}
 
-	reqs := mt.requests()
+	reqs := transport.requests()
 	if len(reqs) != 1 {
 		t.Fatalf("expected 1 request, got %d", len(reqs))
 	}
-	r := reqs[0]
-	if got := r.Header.Get("X-Auth-Token"); got != "talkusr.testtoken" {
+	req := reqs[0]
+	if got := req.Header.Get("X-Auth-Token"); got != "talkusr.testtoken" {
 		t.Fatalf("X-Auth-Token = %q, want the full PAT verbatim", got)
 	}
 	wantUA := "mcp-ktalk/1.2.3 (https://github.com/teran/mcp-ktalk)"
-	if got := r.Header.Get("User-Agent"); got != wantUA {
+	if got := req.Header.Get("User-Agent"); got != wantUA {
 		t.Fatalf("User-Agent = %q, want %q", got, wantUA)
 	}
-	if got := r.Header.Get("X-Request-ID"); got != "req-123" {
+	if got := req.Header.Get("X-Request-ID"); got != "req-123" {
 		t.Fatalf("X-Request-ID = %q, want req-123", got)
 	}
 }
@@ -136,7 +143,7 @@ func TestClientDoesNotFollowRedirect(t *testing.T) {
 	// The mock serves exactly one response (a 302). With redirect-following
 	// disabled the client must NOT issue a second request to the Location; it
 	// surfaces the 3xx as an upstream error instead.
-	c, mt := newTestClient(t, func(req *http.Request) (*http.Response, error) {
+	client, transport := newTestClient(t, func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusFound,
 			Status:     "302 Found",
@@ -146,7 +153,7 @@ func TestClientDoesNotFollowRedirect(t *testing.T) {
 		}, nil
 	}, []domain.Space{testSpace(t, "acme")})
 
-	_, err := c.ListRecordings(context.Background(), testSpace(t, "acme"), domain.ListRecordingsFilter{})
+	_, err := client.ListRecordings(context.Background(), testSpace(t, "acme"), domain.ListRecordingsFilter{})
 	if err == nil {
 		t.Fatal("expected an error when redirect-following is disabled")
 	}
@@ -154,15 +161,16 @@ func TestClientDoesNotFollowRedirect(t *testing.T) {
 	if !errors.As(err, &kerr) || kerr.Kind != KindUpstream {
 		t.Fatalf("error = %v, want KindUpstream", err)
 	}
-	if len(mt.requests()) != 1 {
-		t.Fatalf("redirect target must not be hit; got %d requests", len(mt.requests()))
+	if len(transport.requests()) != 1 {
+		t.Fatalf("redirect target must not be hit; got %d requests", len(transport.requests()))
 	}
 }
 
 func TestClientFilterQueryParams(t *testing.T) {
 	var gotQuery url.Values
-	c, mt := newTestClient(t, func(r *http.Request) (*http.Response, error) {
+	client, transport := newTestClient(t, func(r *http.Request) (*http.Response, error) {
 		gotQuery = r.URL.Query()
+
 		return jsonResponse(200, `{"recordings":[],"next_page_token":null,"prev_page_token":null}`)(r)
 	}, []domain.Space{testSpace(t, "acme")})
 
@@ -176,11 +184,11 @@ func TestClientFilterQueryParams(t *testing.T) {
 		OrderMode:           domain.OrderModeByTimeNewFirst,
 		PageToken:           "tok1",
 	}
-	if _, err := c.ListRecordings(context.Background(), testSpace(t, "acme"), filter); err != nil {
+	if _, err := client.ListRecordings(context.Background(), testSpace(t, "acme"), filter); err != nil {
 		t.Fatalf("ListRecordings: %v", err)
 	}
-	if len(mt.requests()) != 1 {
-		t.Fatalf("expected 1 request, got %d", len(mt.requests()))
+	if len(transport.requests()) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(transport.requests()))
 	}
 
 	checks := map[string]string{
@@ -203,12 +211,13 @@ func TestClientFilterQueryParams(t *testing.T) {
 func TestClientRejectsNonConfiguredSpace(t *testing.T) {
 	// Only "acme" is configured. The client must reject "globex" up-front and
 	// never reach the transport.
-	c, mt := newTestClient(t, func(*http.Request) (*http.Response, error) {
+	client, transport := newTestClient(t, func(*http.Request) (*http.Response, error) {
 		t.Fatal("transport should not be hit for a rejected space")
-		return nil, nil
+
+		return nil, errors.New("transport must not be hit for a rejected space")
 	}, []domain.Space{testSpace(t, "acme")})
 
-	_, err := c.ListRecordings(context.Background(), testSpace(t, "globex"), domain.ListRecordingsFilter{})
+	_, err := client.ListRecordings(context.Background(), testSpace(t, "globex"), domain.ListRecordingsFilter{})
 	if err == nil {
 		t.Fatal("expected a Validation error for a non-configured space")
 	}
@@ -216,8 +225,8 @@ func TestClientRejectsNonConfiguredSpace(t *testing.T) {
 	if !errors.As(err, &kerr) || kerr.Kind != KindValidation {
 		t.Fatalf("error = %v, want KindValidation", err)
 	}
-	if len(mt.requests()) != 0 {
-		t.Fatalf("transport must not be hit; got %d requests", len(mt.requests()))
+	if len(transport.requests()) != 0 {
+		t.Fatalf("transport must not be hit; got %d requests", len(transport.requests()))
 	}
 }
 
@@ -237,40 +246,40 @@ func TestClientStatusMapping(t *testing.T) {
 		{name: "other 4xx", status: 400, wantKind: KindUpstream},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c, _ := newTestClient(t, statusResponse(tt.status), []domain.Space{testSpace(t, "acme")})
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			c, _ := newTestClient(t, statusResponse(testCase.status), []domain.Space{testSpace(t, "acme")})
 
 			_, err := c.ListRecordings(context.Background(), testSpace(t, "acme"), domain.ListRecordingsFilter{})
 			if err == nil {
-				t.Fatalf("expected error for status %d", tt.status)
+				t.Fatalf("expected error for status %d", testCase.status)
 			}
 			var kerr *Error
 			if !errors.As(err, &kerr) {
 				t.Fatalf("error = %v, want *Error", err)
 			}
-			if kerr.Kind != tt.wantKind {
-				t.Fatalf("status %d: Kind = %q, want %q", tt.status, kerr.Kind, tt.wantKind)
+			if kerr.Kind != testCase.wantKind {
+				t.Fatalf("status %d: Kind = %q, want %q", testCase.status, kerr.Kind, testCase.wantKind)
 			}
-			if kerr.StatusCode != tt.status {
-				t.Fatalf("status %d: StatusCode = %d, want %d", tt.status, kerr.StatusCode, tt.status)
+			if kerr.StatusCode != testCase.status {
+				t.Fatalf("status %d: StatusCode = %d, want %d", testCase.status, kerr.StatusCode, testCase.status)
 			}
 		})
 	}
 }
 
-// timeoutNetErr is a net.Error reporting Timeout()=true, used to exercise the
+// timeoutNetError is a net.Error reporting Timeout()=true, used to exercise the
 // transient classification without any real network.
-type timeoutNetErr struct{}
+type timeoutNetError struct{}
 
-func (timeoutNetErr) Error() string   { return "mock timeout" }
-func (timeoutNetErr) Timeout() bool   { return true }
-func (timeoutNetErr) Temporary() bool { return true }
+func (timeoutNetError) Error() string   { return "mock timeout" }
+func (timeoutNetError) Timeout() bool   { return true }
+func (timeoutNetError) Temporary() bool { return true }
 
 func TestClientTimeoutIsTransient(t *testing.T) {
 	// A transport error that is a timed-out net.Error must map to KindTransient.
 	c, _ := newTestClient(t, func(*http.Request) (*http.Response, error) {
-		return nil, timeoutNetErr{}
+		return nil, timeoutNetError{}
 	}, []domain.Space{testSpace(t, "acme")})
 
 	_, err := c.ListRecordings(context.Background(), testSpace(t, "acme"), domain.ListRecordingsFilter{})
@@ -302,57 +311,61 @@ func TestClientContextDeadlineIsTransient(t *testing.T) {
 
 func TestClientGetTranscript(t *testing.T) {
 	var gotPath string
-	c, mt := newTestClient(t, func(r *http.Request) (*http.Response, error) {
-		gotPath = r.URL.Path
+	client, transport := newTestClient(t, func(req *http.Request) (*http.Response, error) {
+		gotPath = req.URL.Path
+
 		return jsonResponse(200, `{
 			"status":"ok","status_message":"","transcript_id":"tr-1",
 			"tracks":[{"track_id":"t1","speaker":"\u001b[31mAlice\u001b[0m","chunks":[
 				{"chunk_id":"c1","text":"hello \u001b[1mworld\u001b[0m","words":[
 					{"start":0,"end":5,"text":"hello","confidence":0.9}],"confidence":0.8}]}],
-			"errors":[]}`)(r)
+			"errors":[]}`)(req)
 	}, []domain.Space{testSpace(t, "acme")})
 
-	tr, err := c.GetTranscript(context.Background(), testSpace(t, "acme"), "rec-1")
+	transcript, err := client.GetTranscript(context.Background(), testSpace(t, "acme"), "rec-1")
 	if err != nil {
 		t.Fatalf("GetTranscript: %v", err)
 	}
-	if len(mt.requests()) != 1 {
-		t.Fatalf("expected 1 request, got %d", len(mt.requests()))
+	if len(transport.requests()) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(transport.requests()))
 	}
 	if gotPath != "/api/recordings/rec-1/transcript" {
 		t.Fatalf("path = %q, want /api/recordings/rec-1/transcript", gotPath)
 	}
-	if tr.TranscriptID != "tr-1" {
-		t.Fatalf("TranscriptID = %q", tr.TranscriptID)
+	if transcript.TranscriptID != "tr-1" {
+		t.Fatalf("TranscriptID = %q", transcript.TranscriptID)
 	}
-	if tr.Tracks[0].Speaker != "Alice" {
-		t.Fatalf("speaker not sanitized: %q", tr.Tracks[0].Speaker)
+	if transcript.Tracks[0].Speaker != "Alice" {
+		t.Fatalf("speaker not sanitized: %q", transcript.Tracks[0].Speaker)
 	}
-	if tr.Tracks[0].Chunks[0].Text != "hello world" {
-		t.Fatalf("chunk text not sanitized: %q", tr.Tracks[0].Chunks[0].Text)
+	if transcript.Tracks[0].Chunks[0].Text != "hello world" {
+		t.Fatalf("chunk text not sanitized: %q", transcript.Tracks[0].Chunks[0].Text)
 	}
-	if tr.Tracks[0].Chunks[0].Words[0].Text != "hello" {
-		t.Fatalf("word text not sanitized: %q", tr.Tracks[0].Chunks[0].Words[0].Text)
+	if transcript.Tracks[0].Chunks[0].Words[0].Text != "hello" {
+		t.Fatalf("word text not sanitized: %q", transcript.Tracks[0].Chunks[0].Words[0].Text)
 	}
 }
 
 func TestClientGetSummary(t *testing.T) {
 	var gotPath, gotType string
-	c, mt := newTestClient(t, func(r *http.Request) (*http.Response, error) {
-		gotPath = r.URL.Path
-		gotType = r.URL.Query().Get("summarization_type")
+	client, transport := newTestClient(t, func(req *http.Request) (*http.Response, error) {
+		gotPath = req.URL.Path
+		gotType = req.URL.Query().Get("summarization_type")
+
 		return jsonResponse(200, `{
 			"summary_id":"sm-1","status":"done","started_at":"2026-01-01T00:00:00Z",
-			"chunks":[{"type":"text","timestamp":"0","version":1,"text":"outcome \u001b[31mdecided\u001b[0m","hidden_status":"visible"}],
-			"hidden":false,"hidden_reason":"","hidden_by":"","hidden_at":"","can_change_visibility":true}`)(r)
+			"chunks":[{"type":"text","timestamp":"0","version":1,
+				"text":"outcome \u001b[31mdecided\u001b[0m","hidden_status":"visible"}],
+			"hidden":false,"hidden_reason":"","hidden_by":"","hidden_at":"","can_change_visibility":true}`)(req)
 	}, []domain.Space{testSpace(t, "acme")})
 
-	sm, err := c.GetSummary(context.Background(), testSpace(t, "acme"), "rec-1", domain.SummarizationTypeProtocol)
+	summary, err := client.GetSummary(context.Background(), testSpace(t, "acme"), "rec-1",
+		domain.SummarizationTypeProtocol)
 	if err != nil {
 		t.Fatalf("GetSummary: %v", err)
 	}
-	if len(mt.requests()) != 1 {
-		t.Fatalf("expected 1 request, got %d", len(mt.requests()))
+	if len(transport.requests()) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(transport.requests()))
 	}
 	if gotPath != "/api/recordings/rec-1/summary" {
 		t.Fatalf("path = %q, want /api/recordings/rec-1/summary", gotPath)
@@ -360,29 +373,30 @@ func TestClientGetSummary(t *testing.T) {
 	if gotType != "protocol" {
 		t.Fatalf("summarization_type = %q, want protocol", gotType)
 	}
-	if sm.SummaryID != "sm-1" {
-		t.Fatalf("SummaryID = %q", sm.SummaryID)
+	if summary.SummaryID != "sm-1" {
+		t.Fatalf("SummaryID = %q", summary.SummaryID)
 	}
-	if sm.Chunks[0].Text != "outcome decided" {
-		t.Fatalf("summary text not sanitized: %q", sm.Chunks[0].Text)
+	if summary.Chunks[0].Text != "outcome decided" {
+		t.Fatalf("summary text not sanitized: %q", summary.Chunks[0].Text)
 	}
-	if !sm.CanChangeVisibility {
+	if !summary.CanChangeVisibility {
 		t.Fatal("CanChangeVisibility should be true")
 	}
 }
 
 func TestClientListRecordingsMaps(t *testing.T) {
-	c, mt := newTestClient(t, jsonResponse(200, `{"recordings":[{"key":"k1","title":"Standup\u001b[31m","room_name":"r1","participants_count":2,
+	client, transport := newTestClient(t, jsonResponse(200, `{"recordings":[{"key":"k1",
+		"title":"Standup\u001b[31m","room_name":"r1","participants_count":2,
 		"duration":60,"size":100,"can_be_removed":true,
 		"participants":[{"id":"p1","name":"Alice"}]}],
 		"next_page_token":"next","prev_page_token":null}`), []domain.Space{testSpace(t, "acme")})
 
-	list, err := c.ListRecordings(context.Background(), testSpace(t, "acme"), domain.ListRecordingsFilter{})
+	list, err := client.ListRecordings(context.Background(), testSpace(t, "acme"), domain.ListRecordingsFilter{})
 	if err != nil {
 		t.Fatalf("ListRecordings: %v", err)
 	}
-	if len(mt.requests()) != 1 {
-		t.Fatalf("expected 1 request, got %d", len(mt.requests()))
+	if len(transport.requests()) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(transport.requests()))
 	}
 	if len(list.Recordings) != 1 {
 		t.Fatalf("got %d recordings", len(list.Recordings))
@@ -417,7 +431,7 @@ func TestIsTransientErr(t *testing.T) {
 	if !isTransientErr(context.DeadlineExceeded) {
 		t.Fatal("context.DeadlineExceeded should be transient")
 	}
-	if !isTransientErr(timeoutNetErr{}) {
+	if !isTransientErr(timeoutNetError{}) {
 		t.Fatal("net.Error with Timeout()=true should be transient")
 	}
 	if isTransientErr(errors.New("boom")) {
@@ -429,16 +443,16 @@ func TestIsTransientErr(t *testing.T) {
 }
 
 func TestErrorIsByKind(t *testing.T) {
-	a := &Error{Kind: KindNotFound, StatusCode: 404, Message: "x"}
+	errA := &Error{Kind: KindNotFound, StatusCode: 404, Message: "x"}
 	b := &Error{Kind: KindNotFound}
-	if !errors.Is(a, b) {
+	if !errors.Is(errA, b) {
 		t.Fatal("errors.Is should match by Kind")
 	}
 	c := &Error{Kind: KindRateLimit}
-	if errors.Is(a, c) {
+	if errors.Is(errA, c) {
 		t.Fatal("different kinds should not match")
 	}
-	if errors.Is(a, errors.New("other")) {
+	if errors.Is(errA, errors.New("other")) {
 		t.Fatal("non-Error target should not match")
 	}
 }
@@ -457,14 +471,14 @@ func TestErrorString(t *testing.T) {
 }
 
 func TestWithTimeoutOption(t *testing.T) {
-	sp := testSpace(t, "acme")
+	space := testSpace(t, "acme")
 	mt := &mockTransport{handler: jsonResponse(200, `{"recordings":[],"next_page_token":null,"prev_page_token":null}`)}
-	c, err := NewClient("talkusr.tok", func() []domain.Space { return []domain.Space{sp} }, "1.0.0",
+	c, err := NewClient("talkusr.tok", func() []domain.Space { return []domain.Space{space} }, "1.0.0",
 		WithHTTPClient(&http.Client{Transport: mt}), WithTimeout(5*time.Second))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-	if _, err := c.ListRecordings(context.Background(), sp, domain.ListRecordingsFilter{}); err != nil {
+	if _, err := c.ListRecordings(context.Background(), space, domain.ListRecordingsFilter{}); err != nil {
 		t.Fatalf("ListRecordings: %v", err)
 	}
 }

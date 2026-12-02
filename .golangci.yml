@@ -1,10 +1,10 @@
 # golangci-lint v2 configuration (C03GO).
 # gosec is ENABLED at v2.30.0 (C05GO) — compatible with Go 1.27.4.
 # Security findings (gosec/govulncheck/go-arch-lint) are fixed, not suppressed
-# (S05). The linter set below is a curated, standard set that catches real bugs
-# (errcheck, govet, staticcheck, gosec, errorlint, ...) without the ultra-strict
-# style linters (varnamelen/lll/mnd/funlen/gocognit/fieldalignment/...) that add
-# noise without catching correctness issues.
+# (S05). The linter set below follows the C03GO reference set: the full strict
+# enable list is kept complete (no required linters dropped) with
+# `linters.default: standard` and both `gofmt` (simplify) and `gofumpt`
+# formatters.
 
 version: "2"
 
@@ -13,21 +13,75 @@ linters:
   enable:
     - revive
     - unconvert
-    - misspell
+    - whitespace
+    - asciicheck
+    - bidichk
     - bodyclose
-    - contextcheck
-    - noctx
-    - nilerr
-    - nilnesserr
-    - predeclared
-    - usestdlibvars
-    - nakedret
-    - copyloopvar
-    - durationcheck
-    - usetesting
-    - importas
     - canonicalheader
+    - contextcheck
+    - copyloopvar
+    - decorder
+    - durationcheck
+    - embeddedstructfieldcheck
+    - errcheck
+    - errchkjson
+    - errname
+    - exptostd
+    - fatcontext
+    - gocheckcompilerdirectives
+    - gochecksumtype
+    - gocognit
+    - gocritic
+    - gocyclo
+    - godox
+    - gomoddirectives
+    - goprintffuncname
+    - govet
+    - grouper
+    - iface
+    - importas
+    - ineffassign
+    - intrange
+    - iotamixing
+    - maintidx
+    - makezero
+    - mirror
+    - misspell
+    - musttag
+    - nestif
+    - nilnesserr
+    - nilnil
+    - noctx
+    - nolintlint
+    - nosprintfhostport
+    - predeclared
+    - reassign
+    - recvcheck
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - unqueryvet
+    - unused
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - modernize
+    - ireturn
+    - interfacebloat
+    - godot
+    - dupword
+    - nakedret
+    - lll
+    - funlen
+    - mnd
+    - nlreturn
+    - varnamelen
+    - godoclint
+    - containedctx
+    - forcetypeassert
+    - nilerr
     - errorlint
+    - exhaustive
     - gosec
 
   settings:
@@ -86,6 +140,7 @@ linters:
 formatters:
   enable:
     - gofmt
+    - gofumpt
   settings:
     gofmt:
       simplify: true

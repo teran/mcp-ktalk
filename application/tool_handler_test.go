@@ -16,9 +16,13 @@ import (
 func callReq(name string, args any) *mcp.CallToolRequest {
 	var raw json.RawMessage
 	if args != nil {
-		b, _ := json.Marshal(args)
+		b, err := json.Marshal(args)
+		if err != nil {
+			panic(err)
+		}
 		raw = b
 	}
+
 	return &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: name, Arguments: raw}}
 }
 
@@ -36,7 +40,7 @@ func TestHandler_ListSpaces_OK(t *testing.T) {
 	}
 	out := map[string]any{}
 	json.Unmarshal(mustMarshal(t, res.StructuredContent), &out)
-	spaces := out["spaces"].([]any)
+	spaces, _ := out["spaces"].([]any)
 	if len(spaces) != 2 || spaces[0] != "acme" || spaces[1] != "globex" {
 		t.Fatalf("ListSpaces structured content = %v", out)
 	}
@@ -141,7 +145,9 @@ func TestHandler_GetTranscript_OK(t *testing.T) {
 func TestHandler_GetSummary_OK(t *testing.T) {
 	uc := newTestUseCases(&fakeKtalkAPI{})
 	h := NewHandler(uc, &fakeLogger{})
-	res, err := h(context.Background(), callReq(ToolGetSummary, map[string]any{"space": "acme", "recording_key": "r", "summarization_type": "protocol"}))
+	res, err := h(context.Background(), callReq(ToolGetSummary, map[string]any{
+		"space": "acme", "recording_key": "r", "summarization_type": "protocol",
+	}))
 	if err != nil {
 		t.Fatalf("GetSummary: %v", err)
 	}
@@ -153,21 +159,23 @@ func TestHandler_GetSummary_OK(t *testing.T) {
 func TestHandler_GetMeetingContext_OK(t *testing.T) {
 	uc := newTestUseCases(&fakeKtalkAPI{})
 	h := NewHandler(uc, &fakeLogger{})
-	res, err := h(context.Background(), callReq(ToolGetMeetingContext, map[string]any{"space": "acme", "recording_key": "r"}))
+	res, err := h(context.Background(), callReq(ToolGetMeetingContext, map[string]any{
+		"space": "acme", "recording_key": "r",
+	}))
 	if err != nil {
 		t.Fatalf("GetMeetingContext: %v", err)
 	}
 	if res.IsError {
 		t.Fatal("expected success")
 	}
-	b := mustMarshal(t, res.StructuredContent)
+	data := mustMarshal(t, res.StructuredContent)
 	var m map[string]any
-	json.Unmarshal(b, &m)
+	json.Unmarshal(data, &m)
 	if _, hasSummary := m["summary"]; !hasSummary {
-		t.Fatalf("meeting context missing summary: %s", b)
+		t.Fatalf("meeting context missing summary: %s", data)
 	}
 	if _, hasTranscript := m["transcript"]; !hasTranscript {
-		t.Fatalf("meeting context missing transcript: %s", b)
+		t.Fatalf("meeting context missing transcript: %s", data)
 	}
 }
 
@@ -232,12 +240,16 @@ func TestHandler_MalformedArgs_AllTools(t *testing.T) {
 
 func TestHandler_GetSummary_UpstreamError_ToolError(t *testing.T) {
 	sentinel := errors.New("summary upstream fail")
-	api := &fakeKtalkAPI{summaryFn: func(context.Context, domain.Space, string, domain.SummarizationType) (domain.Summary, error) {
+	api := &fakeKtalkAPI{summaryFn: func(context.Context, domain.Space, string,
+		domain.SummarizationType,
+	) (domain.Summary, error) {
 		return domain.Summary{}, sentinel
 	}}
 	uc := newTestUseCases(api)
 	h := NewHandler(uc, &fakeLogger{})
-	res, err := h(context.Background(), callReq(ToolGetSummary, map[string]any{"space": "acme", "recording_key": "r", "summarization_type": "shortSummary"}))
+	res, err := h(context.Background(), callReq(ToolGetSummary, map[string]any{
+		"space": "acme", "recording_key": "r", "summarization_type": "shortSummary",
+	}))
 	if err != nil {
 		t.Fatalf("expected tool error result, got protocol error: %v", err)
 	}
@@ -248,12 +260,16 @@ func TestHandler_GetSummary_UpstreamError_ToolError(t *testing.T) {
 
 func TestHandler_GetMeetingContext_UpstreamError_ToolError(t *testing.T) {
 	sentinel := errors.New("meeting upstream fail")
-	api := &fakeKtalkAPI{summaryFn: func(context.Context, domain.Space, string, domain.SummarizationType) (domain.Summary, error) {
+	api := &fakeKtalkAPI{summaryFn: func(context.Context, domain.Space, string,
+		domain.SummarizationType,
+	) (domain.Summary, error) {
 		return domain.Summary{}, sentinel
 	}}
 	uc := newTestUseCases(api)
 	h := NewHandler(uc, &fakeLogger{})
-	res, err := h(context.Background(), callReq(ToolGetMeetingContext, map[string]any{"space": "acme", "recording_key": "r"}))
+	res, err := h(context.Background(), callReq(ToolGetMeetingContext, map[string]any{
+		"space": "acme", "recording_key": "r",
+	}))
 	if err != nil {
 		t.Fatalf("expected tool error result, got protocol error: %v", err)
 	}
@@ -303,15 +319,15 @@ func TestRegister(t *testing.T) {
 	Register(server, uc, &fakeLogger{})
 
 	ctx := context.Background()
-	cs, err := connectServer(ctx, server)
+	clientSession, err := connectServer(ctx, server)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer cs.Close()
+	defer clientSession.Close()
 
 	count := 0
 	names := map[string]bool{}
-	for tool, err := range cs.Tools(ctx, nil) {
+	for tool, err := range clientSession.Tools(ctx, nil) {
 		if err != nil {
 			t.Fatalf("Tools iteration: %v", err)
 		}
@@ -321,7 +337,11 @@ func TestRegister(t *testing.T) {
 	if count != 5 {
 		t.Fatalf("server registered %d tools, want 5", count)
 	}
-	for _, n := range []string{ToolListSpaces, ToolListRecordings, ToolGetTranscript, ToolGetSummary, ToolGetMeetingContext} {
+	registeredNames := []string{
+		ToolListSpaces, ToolListRecordings, ToolGetTranscript,
+		ToolGetSummary, ToolGetMeetingContext,
+	}
+	for _, n := range registeredNames {
 		if !names[n] {
 			t.Errorf("server missing tool %q", n)
 		}
@@ -335,13 +355,13 @@ func TestRegister_EndToEndCall(t *testing.T) {
 	Register(server, uc, &fakeLogger{})
 
 	ctx := context.Background()
-	cs, err := connectServer(ctx, server)
+	clientSession, err := connectServer(ctx, server)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer cs.Close()
+	defer clientSession.Close()
 
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: ToolListSpaces})
+	res, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: ToolListSpaces})
 	if err != nil {
 		t.Fatalf("CallTool ListSpaces: %v", err)
 	}
@@ -361,6 +381,7 @@ func mustMarshal(t *testing.T, v any) []byte {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+
 	return b
 }
 
@@ -381,17 +402,17 @@ func assertLogged(t *testing.T, logger *fakeLogger, tool, outcome string) {
 	if len(records) != 1 {
 		t.Fatalf("expected 1 access record, got %d", len(records))
 	}
-	r := records[0]
-	if r.Tool != tool {
-		t.Errorf("access record tool = %q, want %q", r.Tool, tool)
+	record := records[0]
+	if record.Tool != tool {
+		t.Errorf("access record tool = %q, want %q", record.Tool, tool)
 	}
-	if r.Outcome != outcome {
-		t.Errorf("access record outcome = %q, want %q", r.Outcome, outcome)
+	if record.Outcome != outcome {
+		t.Errorf("access record outcome = %q, want %q", record.Outcome, outcome)
 	}
-	if r.Source != SourceStdio {
-		t.Errorf("access record source = %q, want %q", r.Source, SourceStdio)
+	if record.Source != SourceStdio {
+		t.Errorf("access record source = %q, want %q", record.Source, SourceStdio)
 	}
-	if r.Duration < 0 {
+	if record.Duration < 0 {
 		t.Errorf("access record duration must be >= 0")
 	}
 }

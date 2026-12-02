@@ -28,6 +28,7 @@ func ParseSummarizationType(s string) (SummarizationType, error) {
 	if !t.Valid() {
 		return "", ErrInvalidSummarizationType
 	}
+
 	return t, nil
 }
 

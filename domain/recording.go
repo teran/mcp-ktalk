@@ -86,6 +86,7 @@ func (f ListRecordingsFilter) Validate() error {
 			return fmt.Errorf("%s must be a valid RFC 3339 timestamp, got %q", name, value)
 		}
 	}
+
 	return nil
 }
 
