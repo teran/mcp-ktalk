@@ -1,22 +1,19 @@
 # go-arch-lint — dependency layering for the DDD/Clean architecture (A01, C07GO).
 #
-# Allowed edges (top-level named packages, no `internal/`):
-#   cmd/            -> application, infrastructure, domain
-#   application/    -> domain
-#   infrastructure/ -> domain
-#   domain/         -> (nothing project-internal; Go stdlib only)
+# Allowed project-internal edges (top-level named packages, no `internal/`):
+#   cmd/               -> application, domain, all infrastructure/* sub-packages
+#   application/       -> domain
+#   domain/            -> (nothing project-internal; Go stdlib only)
+#   infrastructure/*   -> domain (and, within infrastructure, the well-defined
+#                         internal edges below: logging -> config, redact)
 # Everything else is disallowed (e.g. application must NOT import
 # infrastructure; infrastructure must NOT import application).
 #
-# NOTE: go-arch-lint v3 validates that a deps rule with BOTH an empty
-# `mayDependOn` and an empty `canUse` must set at least one of `anyProjectDeps`
-# / `anyVendorDeps`. For `domain` we set `mayDependOn: []` (it may import NO
-# project component — the architectural rule we enforce) plus `anyVendorDeps:
-# true`. This does not weaken the boundary: the Go standard library is always
-# implicitly allowed and never a "vendor" dependency, and `domain` by
-# construction (SPEC §6) imports no third-party library, so the vendor flag is
-# inert in practice. `anyProjectDeps` stays unset (false), so `domain` may not
-# reach `application` / `infrastructure` / `cmd`.
+# `infrastructure` is modelled as sub-components so legitimate intra-layer
+# composition (logging uses config + redact) is expressed explicitly rather than
+# flagged as a cross-component violation. Each infra sub-component may depend on
+# `domain` and third-party vendor libs (anyVendorDeps: true — they legitimately
+# use envconfig/logrus/resty); only `domain` is restricted to stdlib.
 
 version: 3
 
@@ -34,26 +31,48 @@ components:
     in: cmd/**
   application:
     in: application/**
-  infrastructure:
-    in: infrastructure/**
   domain:
     in: domain/**
+  infra_config:
+    in: infrastructure/config/**
+  infra_redact:
+    in: infrastructure/redact/**
+  infra_logging:
+    in: infrastructure/logging/**
+  infra_ktalk:
+    in: infrastructure/ktalk/**
 
 deps:
   cmd:
     mayDependOn:
       - application
-      - infrastructure
       - domain
+      - infra_config
+      - infra_redact
+      - infra_logging
+      - infra_ktalk
     anyVendorDeps: true
   application:
     mayDependOn:
       - domain
     anyVendorDeps: true
-  infrastructure:
+  domain:
+    mayDependOn: []
+    anyVendorDeps: true
+  infra_config:
     mayDependOn:
       - domain
     anyVendorDeps: true
-  domain:
+  infra_redact:
     mayDependOn: []
+    anyVendorDeps: true
+  infra_logging:
+    mayDependOn:
+      - domain
+      - infra_config
+      - infra_redact
+    anyVendorDeps: true
+  infra_ktalk:
+    mayDependOn:
+      - domain
     anyVendorDeps: true
