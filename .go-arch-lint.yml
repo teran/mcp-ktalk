@@ -45,12 +45,15 @@ deps:
       - application
       - infrastructure
       - domain
+    anyVendorDeps: true
   application:
     mayDependOn:
       - domain
+    anyVendorDeps: true
   infrastructure:
     mayDependOn:
       - domain
+    anyVendorDeps: true
   domain:
     mayDependOn: []
     anyVendorDeps: true
