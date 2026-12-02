@@ -1,0 +1,56 @@
+# go-arch-lint — dependency layering for the DDD/Clean architecture (A01, C07GO).
+#
+# Allowed edges (top-level named packages, no `internal/`):
+#   cmd/            -> application, infrastructure, domain
+#   application/    -> domain
+#   infrastructure/ -> domain
+#   domain/         -> (nothing project-internal; Go stdlib only)
+# Everything else is disallowed (e.g. application must NOT import
+# infrastructure; infrastructure must NOT import application).
+#
+# NOTE: go-arch-lint v3 validates that a deps rule with BOTH an empty
+# `mayDependOn` and an empty `canUse` must set at least one of `anyProjectDeps`
+# / `anyVendorDeps`. For `domain` we set `mayDependOn: []` (it may import NO
+# project component — the architectural rule we enforce) plus `anyVendorDeps:
+# true`. This does not weaken the boundary: the Go standard library is always
+# implicitly allowed and never a "vendor" dependency, and `domain` by
+# construction (SPEC §6) imports no third-party library, so the vendor flag is
+# inert in practice. `anyProjectDeps` stays unset (false), so `domain` may not
+# reach `application` / `infrastructure` / `cmd`.
+
+version: 3
+
+workdir: ./
+
+allow:
+  depOnAnyVendor: false
+  ignoreNotFoundComponents: true
+
+exclude:
+  - _test\.go$
+
+components:
+  cmd:
+    in: cmd/**
+  application:
+    in: application/**
+  infrastructure:
+    in: infrastructure/**
+  domain:
+    in: domain/**
+
+deps:
+  cmd:
+    mayDependOn:
+      - application
+      - infrastructure
+      - domain
+  application:
+    mayDependOn:
+      - domain
+  infrastructure:
+    mayDependOn:
+      - domain
+  domain:
+    mayDependOn: []
+    anyVendorDeps: true
