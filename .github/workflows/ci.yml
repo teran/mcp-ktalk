@@ -1,0 +1,152 @@
+name: ci
+
+# CI/CD for github.com/teran/mcp-ktalk (SPEC §2 / §11, AGENTS.md).
+#
+# R07 — CI binds to the Makefile interface: it calls `make <target>`, never
+# raw language-specific commands. Targets used: `make lint`, `make test`,
+# `make build`. There is NO `make e2e` and NO `make container-image` target
+# (Local stdio-only server, B03/R01) — CI never invokes a target the repo does
+# not declare (N31).
+#
+# N36 — CI is READ-ONLY over the working tree: no auto-commits, no pushing
+# commits/tags back. The only write-side effect is external Release
+# publication (goreleaser), which is gated to the `release` job alone and given
+# `contents: write` there; every other job runs with `contents: read` only.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+
+# Least-privilege default for every job; only the `release` job raises it.
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.27'
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # gitleaks — dedicated hard-gate secret scan over git history (C03).
+  # Findings are FIXED, never suppressed (S05). Runs in parallel with lint;
+  # it is required on every trigger but is not part of the sequential chain.
+  # ---------------------------------------------------------------------------
+  gitleaks:
+    name: gitleaks (secret scan)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run gitleaks over git history
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ---------------------------------------------------------------------------
+  # lint — make lint
+  #   golangci-lint v2 (v2.15.0) + go vet + gosec (v2.30.0, enabled) +
+  #   govulncheck (v1.9.0) + go-arch-lint. All findings FIXED, not suppressed.
+  # ---------------------------------------------------------------------------
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Lint (golangci-lint + vet + gosec + govulncheck + go-arch-lint)
+        run: make lint
+
+  # ---------------------------------------------------------------------------
+  # test — make test
+  #   go test -race ./... + coverage >= 95% gate (C01/C04GO); fails below.
+  # ---------------------------------------------------------------------------
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    needs: [lint]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Test (-race, coverage >= 95%)
+        run: make test
+
+  # ---------------------------------------------------------------------------
+  # mutation — gremlins hard gate (C02/C08GO), 80/80 floor.
+  #   Dedicated CI job (not part of the make interface).
+  #   Weak tests (surviving mutants) fail the build; never lower/exclude to dodge.
+  # ---------------------------------------------------------------------------
+  mutation:
+    name: mutation (gremlins, 80/80)
+    runs-on: ubuntu-latest
+    needs: [test]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Install gremlins
+        run: go install go.abhg.dev/tools/gremlins/cmd/gremlins@v0.6.0
+      - name: Mutation tests (80/80 hard gate)
+        run: gremlins unleash ./... --threshold-efficacy=80 --threshold-mcover=80
+
+  # ---------------------------------------------------------------------------
+  # build — make build (goreleaser -> dist/). Runs on every trigger.
+  # ---------------------------------------------------------------------------
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    needs: [mutation]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build (goreleaser -> dist/)
+        run: make build
+
+  # ---------------------------------------------------------------------------
+  # release — goreleaser publish. master push & v* tags only (never PR).
+  # Creates the GitHub Release with the binary matrix (B01/B02). No image.
+  #   - master (non-tag): SNAPSHOT version per B02/N43.
+  #   - v* tag: stable version from the tag.
+  # Only this job gets contents: write (external Release publication, N36).
+  # ---------------------------------------------------------------------------
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    needs: [build]
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Release (goreleaser)
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: latest
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
