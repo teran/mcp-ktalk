@@ -102,7 +102,9 @@ jobs:
       - name: Install gremlins
         run: go install go.abhg.dev/tools/gremlins/cmd/gremlins@v0.6.0
       - name: Mutation tests (80/80 hard gate)
-        run: gremlins unleash ./... --threshold-efficacy=80 --threshold-mcover=80
+        # Pure-data file (static guidance markdown, no logic) is excluded from
+        # mutation analysis — there are no branches/conditions to mutate-verify.
+        run: gremlins unleash ./... --threshold-efficacy=80 --threshold-mcover=80 --exclude-files='cmd/ktalk/guidance.go'
 
   # ---------------------------------------------------------------------------
   # build — make build (goreleaser -> dist/). Runs on every trigger.
