@@ -81,6 +81,7 @@ linters:
           - govet
           - gosec
           - errorlint
+          - bodyclose
 
 formatters:
   enable:
