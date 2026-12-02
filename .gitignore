@@ -1,0 +1,11 @@
+# Build artifacts
+/dist/
+coverage.out
+coverage.total
+
+# Local binaries
+/ktalk
+/ktalk.exe
+
+# Access-log file (LOG_FILENAME default) — never committed
+/mcp-ktalk.log
