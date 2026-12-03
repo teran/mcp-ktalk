@@ -328,6 +328,31 @@ func TestMapRecordingListEmpty(t *testing.T) {
 	}
 }
 
+func TestMapUserList(t *testing.T) {
+	next := "next"
+	input := talkUserList{
+		Users: []talkUser{
+			{Key: "u1", FirstName: "Alice\x1b[31m", Surname: "Smith", Email: "a@x", Post: "Eng"},
+			{Key: "u2"},
+		},
+		NextPageToken: &next,
+	}
+
+	out := mapUserList(input)
+	if len(out.Users) != 2 {
+		t.Fatalf("len(users) = %d, want 2", len(out.Users))
+	}
+	if out.Users[0].FirstName != "Alice" {
+		t.Fatalf("FirstName not sanitized: %q", out.Users[0].FirstName)
+	}
+	if out.Users[0].Email != "a@x" || out.Users[0].Post != "Eng" {
+		t.Fatalf("email/post mismatch: %+v", out.Users[0])
+	}
+	if out.NextPageToken == nil || *out.NextPageToken != "next" {
+		t.Fatalf("NextPageToken mismatch: %+v", out.NextPageToken)
+	}
+}
+
 // TestMalformedJSONUnmarshal documents that malformed upstream bodies surface
 // as a JSON decode error (the client returns it as an upstream error).
 func TestMalformedJSONUnmarshal(t *testing.T) {

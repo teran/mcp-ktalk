@@ -19,7 +19,8 @@ this document (e.g. `M02`, `S14`) resolve against that registry.
 `mcp-ktalk` is a [Model Context Protocol](https://modelcontextprotocol.io)
 server that lets a model-driven client retrieve **meeting context from Kontur
 Talk (ktalk)** — Kontur's meeting/telephony product — by reading meeting
-**transcripts** (расшифровка) and **summaries / protocols** (итоги / протокол).
+**transcripts** (расшифровка) and **summaries / protocols** (итоги / протокол),
+as well as a **user-directory search** across the space's organisation.
 
 It is a **stateless, read-only adapter** over the Kontur Talk **PAT (Personal
 Access Token) HTTP API** (reached per-space at `https://{space}.ktalk.ru/api`). The primary job is: *"given a
@@ -309,6 +310,29 @@ discovered. Consequences:
 - **Redaction (S02):** no secrets in output; content returned as untrusted
   structured data (S07).
 
+#### `ktalk_search_users`
+
+- **Use case (M05):** "Who in the organisation matches this query?" — searches
+  the space's organisation directory (email / name / post).
+- **Annotations (M04):** `readOnlyHint: true`, `idempotentHint: true`,
+  `openWorldHint: false` (closed-domain internal directory).
+- **Instructions (M04):** Provide `space` (configured subdomain); optionally
+  `query` (free text on email/name/post), `skip`, and `top` (page size,
+  1–1000). Returns `{ users: [...] }`.
+- **Inputs (`inputSchema`):** object with `space` (string, required), `query`
+  (string, optional), `skip` (int32, ≥ 0), `top` (int32, 1–1000).
+  `additionalProperties: false`.
+- **Outputs (`outputSchema`):** object `{ users: [{ key, firstname, surname,
+  email, post, role }] }`, where `role` is derived from `roleInfos[0].title`,
+  falling back to `roles[0]`.
+- **Redaction (S02):** no secrets in output; returned as closed-domain
+  structured data.
+
+> **Open verification note:** the concrete upstream path segment for the user
+> search — `/Users` (including the `/Users` capitalization and the absence of a
+> `/Domain/` segment) — should be spot-checked against the Kontur Talk PAT API
+> documentation before release.
+
 ### 4.2 Write/update & delete tools
 
 **None at this stage.** The server is read-only (S03 grouping has only the
@@ -332,7 +356,8 @@ external skill file or AGENTS pointer is required** (M08).
   is a read-only adapter that returns the meeting content a user's PAT can
   access; (2) tool grouping — read tools first (`ktalk_list_spaces` →
   `ktalk_list_recordings` → `ktalk_get_transcript` / `ktalk_get_summary` /
-  `ktalk_get_meeting_context`); (3) a **secrets/data-hygiene warning** — the
+  `ktalk_get_meeting_context` / `ktalk_search_users`); (3) a
+  **secrets/data-hygiene warning** — the
   PAT is never a tool argument, is never returned, and meeting content may be
   confidential — treat it accordingly; and (4) an **index of the guidance
   resources** below.
@@ -372,19 +397,20 @@ cmd/ktalk/main.go            # composition root: config, logger, banner, wiring,
 domain/                      # entities + ports (no deps on infra)
     space.go                 #   Space (subdomain)
     recording.go             #   Recording, RecordingList
+    user.go                  #   User, UserList
     transcript.go            #   Transcript, Track, Chunk
     summary.go               #   Summary, SummaryChunk
-    ktalk_api.go             #   KtalkAPI interface (port: ListRecordings, GetTranscript, GetSummary)
+    ktalk_api.go             #   KtalkAPI interface (port: ListRecordings, GetTranscript, GetSummary, SearchUsers)
 application/                 # use cases + tool registry (no deps on infra)
-    usecases.go              #   ListSpaces / ListRecordings / GetTranscript / GetSummary / GetMeetingContext
+    usecases.go              #   ListSpaces / ListRecordings / GetTranscript / GetSummary / GetMeetingContext / SearchUsers
     registry.go              #   tool definitions (name, description, annotations, inputSchema, outputSchema, instructions)
     tool_handler.go          #   wiring of use cases to MCP tool handlers
 infrastructure/              # adapters
     config/config.go         #   env-driven Config (envconfig): KTALK_TOKEN (secret:true), KTALK_SPACES, LOG_*
     logging/logging.go       #   logrus; slog→logrus handler (L03GO); request_id (L04GO); redaction (S02)
     redact/redact.go         #   secret:true redaction helper
-    ktalk/client.go          #   resty.dev/v3 client for https://{space}.ktalk.ru/api (L02GO, M10, X03); summary type passed as a PATH SEGMENT (/recordings/{key}/summary/{shortSummary|protocol})
-    ktalk/mapper.go          #   upstream camelCase JSON → domain models (snake_case output), ANSI sanitization (S09); maps upstream id→key (fallback to key) and TalkUserBaseInfoRef/TalkUserRef → participant/speaker objects
+    ktalk/client.go          #   resty.dev/v3 client for https://{space}.ktalk.ru/api (L02GO, M10, X03); path constant pathUsers; summary type passed as a PATH SEGMENT (/recordings/{key}/summary/{shortSummary|protocol})
+    ktalk/mapper.go          #   upstream camelCase JSON → domain models (snake_case output), ANSI sanitization (S09); maps upstream id→key (fallback to key), TalkUserBaseInfoRef/TalkUserRef → participant/speaker objects, mapUser/mapUserList, and a refactored mapRecording helper
 ```
 
 ### Tool registry & wiring
@@ -458,10 +484,14 @@ the **domain-specific security audit (S14)** below is layered on top of it.
 - **Naming (S06):** public GitHub path `github.com/teran/mcp-ktalk` (standard
   public module path).
 - **Open-world trust boundary (S07):** `ktalk_get_transcript`,
-  `ktalk_get_summary`, `ktalk_get_meeting_context` are `openWorldHint: true`;
-  their output is **external, untrusted** content returned **structurally**
-  (`structuredContent` + concrete `outputSchema` object), never raw free-form
-  text, and **ANSI/control-escape sanitized** (S09).
+  `ktalk_get_summary`, `ktalk_get_meeting_context` are
+  `openWorldHint: true`; their output is **external, untrusted** content
+  returned **structurally** (`structuredContent` + concrete `outputSchema`
+  object), never raw free-form text, and **ANSI/control-escape sanitized**
+  (S09). The remaining tools — `ktalk_list_spaces`, `ktalk_list_recordings`,
+  `ktalk_search_users` — are **closed-world**
+  (`openWorldHint: false`): they return the user's own structured
+  metadata/config, not external meeting content.
 - **Strict input validation (S08):** every tool validates against
   `inputSchema` (`additionalProperties:false`, strict types, limits) before
   executing; `space` must be a configured subdomain.
@@ -649,7 +679,7 @@ Each vector: **threat → impact → domain requirement** (hardened S-code or **
 - **Startup tool-surface log (L10/L05GO):** after the banner, as part of local
   wiring only (no outbound request — A02), the server logs the **complete set of
   registered tools** it returns to `tools/list`, each with `tool`, `title`, and
-  **`always_present`** (L11). All five tools are **static** ⇒ `always_present:
+  **`always_present`** (L11). All six tools are **static** ⇒ `always_present:
   true` (none are dynamic — none depend on the request/caller).
 - **Access log per tool call (L08/L03GO):** each `tools/call` emits an `info`
   line with `tool`, **redacted** `args` (S02), `source` (`STDIO`), `duration`,
@@ -722,7 +752,7 @@ observability endpoint is built (N32 applies only to Remote/Hybrid servers).
 > and CI-green**. The concrete CI workflow (`.github/workflows/ci.yml`), the
 > `Makefile`, `go.mod`, `.golangci.yml` (aligned to the C03GO reference linter
 > set + gofumpt), `.go-arch-lint.yml`, `.goreleaser.yml`, and the layered
-> `cmd/` + `domain/` + `application/` + `infrastructure/` implementation (5
+> `cmd/` + `domain/` + `application/` + `infrastructure/` implementation (6
 > tools, config, logging, redaction, resty client) all exist in the repo and
 > pass `make lint` / `make test` (coverage ≥ 95%) / go-arch-lint / gosec /
 > golangci-lint.
@@ -763,7 +793,7 @@ gremlins mutation gate).
   logrus, envconfig), `Makefile`, `.golangci.yml`, `.go-arch-lint.yml`,
   `.goreleaser.yml`, GitHub Actions CI (`.github/workflows/ci.yml`), and the
   layered `cmd/` + `domain/` + `application/` + `infrastructure/` implementation
-  with the 5 tools, config, logging, redaction, and the resty client — per the
+  with the 6 tools, config, logging, redaction, and the resty client — per the
   mcp-server-spec templates — are all in place and pass the CI gates. Genuinely
   pending items remain below (e2e deferred, write/delete tools deferred per V6).
 - **e2e tests (deferred):** no e2e suite is planned for the initial read-only

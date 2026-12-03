@@ -13,6 +13,7 @@ const (
 	ToolGetTranscript     = "ktalk_get_transcript"
 	ToolGetSummary        = "ktalk_get_summary"
 	ToolGetMeetingContext = "ktalk_get_meeting_context"
+	ToolSearchUsers       = "ktalk_search_users"
 )
 
 // Guidance resource URIs (SPEC §5 M08/N48): tool descriptions reference these
@@ -104,6 +105,7 @@ func RegisteredTools() []*mcp.Tool {
 		registerGetTranscript(),
 		registerGetSummary(),
 		registerGetMeetingContext(),
+		registerSearchUsers(),
 	}
 }
 
@@ -229,6 +231,48 @@ func registerGetMeetingContext() *mcp.Tool {
 			},
 			"additionalProperties": false,
 		},
+	}
+}
+
+// registerSearchUsers defines ktalk_search_users (SPEC §4.2). openWorldHint:
+// false — returns directory user metadata, not meeting content.
+func registerSearchUsers() *mcp.Tool {
+	return &mcp.Tool{
+		Name:  ToolSearchUsers,
+		Title: "Search users",
+		Description: "Searches the directory users in a space. Provide `space` and optional " +
+			"`query`, `skip` and `top` filters. Returns matching user profiles, sanitized. " +
+			"See " + guidanceTools + ".",
+		Annotations: readOnlyAnnotations(false),
+		InputSchema: objectSchema(map[string]any{
+			"space": strProp("The configured space subdomain."),
+			"query": strProp("Free text on user identity."),
+			"skip":  intProp(0, 0, "Offset into the result set (>= 0)."),
+			"top":   intProp(1, maxPageSize, "Page size (1..1000)."),
+		}, []string{"space"}),
+		OutputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"users":           map[string]any{"type": "array", "items": userSchema()},
+				"next_page_token": nullableStringProp(),
+			},
+			"additionalProperties": false,
+		},
+	}
+}
+
+// userSchema is the JSON Schema for a User (SPEC §4.2).
+func userSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"key":       strProp(""),
+			"firstname": strProp(""),
+			"surname":   strProp(""),
+			"email":     strProp(""),
+			"post":      strProp(""),
+		},
+		"additionalProperties": false,
 	}
 }
 

@@ -42,9 +42,10 @@ const (
 
 // Upstream resource paths under the per-space base URL https://{space}.ktalk.ru/api.
 const (
-	pathRecordings = "/recordings"
-	pathTranscript = "/recordings/{recordingKey}/transcript"
-	pathSummary    = "/recordings/{recordingKey}/summary/{summarizationType}"
+	pathRecordings  = "/recordings"
+	pathTranscript  = "/recordings/{recordingKey}/transcript"
+	pathSummary     = "/recordings/{recordingKey}/summary/{summarizationType}"
+	pathSearchUsers = "/Users"
 )
 
 // ErrorKind categorises an upstream failure so the application layer can map it
@@ -254,6 +255,29 @@ func (c *Client) GetSummary(ctx context.Context, space domain.Space, recordingKe
 	}
 
 	return mapSummary(summary), nil
+}
+
+// SearchUsers implements domain.KtalkAPI (SPEC §4.2 ktalk_search_users).
+func (c *Client) SearchUsers(ctx context.Context, space domain.Space,
+	filter domain.SearchUsersFilter,
+) (domain.UserList, error) {
+	query := url.Values{}
+	if filter.Query != "" {
+		query.Set("query", filter.Query)
+	}
+	if filter.Skip != 0 {
+		query.Set("skip", fmt.Sprintf("%d", filter.Skip))
+	}
+	if filter.Top != 0 {
+		query.Set("top", fmt.Sprintf("%d", filter.Top))
+	}
+
+	var userList talkUserList
+	if err := c.do(ctx, space, resty.MethodGet, pathSearchUsers, nil, query, &userList); err != nil {
+		return domain.UserList{}, err
+	}
+
+	return mapUserList(userList), nil
 }
 
 // do performs one authenticated GET against the upstream, mapping errors onto

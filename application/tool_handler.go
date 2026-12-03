@@ -102,6 +102,8 @@ func dispatch(ctx context.Context, useCases *UseCases, req *mcp.CallToolRequest)
 		return handleGetSummary(ctx, useCases, req)
 	case ToolGetMeetingContext:
 		return handleGetMeetingContext(ctx, useCases, req)
+	case ToolSearchUsers:
+		return handleSearchUsers(ctx, useCases, req)
 	default:
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: fmt.Sprintf("unknown tool %q", req.Params.Name)}
 	}
@@ -183,6 +185,25 @@ func handleGetMeetingContext(ctx context.Context, useCases *UseCases,
 	}
 
 	return successResult(mc)
+}
+
+func handleSearchUsers(ctx context.Context, useCases *UseCases,
+	req *mcp.CallToolRequest,
+) (*mcp.CallToolResult, error) {
+	var args searchUsersArgs
+	if err := unmarshalArgs(req, &args); err != nil {
+		return nil, invalidParams(err.Error())
+	}
+	list, err := useCases.SearchUsers(ctx, args.Space, domain.SearchUsersFilter{
+		Query: args.Query,
+		Skip:  args.Skip,
+		Top:   args.Top,
+	})
+	if err != nil {
+		return errorResult(err)
+	}
+
+	return successResult(list)
 }
 
 // errorResult maps a use-case error onto an SDK outcome (SPEC §6): a
@@ -286,4 +307,12 @@ type meetingContextArgs struct {
 	Space             string `json:"space"`
 	RecordingKey      string `json:"recording_key"`
 	SummarizationType string `json:"summarization_type,omitempty"`
+}
+
+// searchUsersArgs are the input arguments of ktalk_search_users.
+type searchUsersArgs struct {
+	Space string `json:"space"`
+	Query string `json:"query,omitempty"`
+	Skip  int32  `json:"skip,omitempty"`
+	Top   int32  `json:"top,omitempty"`
 }

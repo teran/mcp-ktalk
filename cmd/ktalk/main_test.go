@@ -36,6 +36,10 @@ func (fakeAPI) GetSummary(
 	return domain.Summary{}, nil
 }
 
+func (fakeAPI) SearchUsers(context.Context, domain.Space, domain.SearchUsersFilter) (domain.UserList, error) {
+	return domain.UserList{}, nil
+}
+
 var _ domain.KtalkAPI = fakeAPI{}
 
 // disabledLogger builds a no-op logging.Logger (logging disabled, L02).
@@ -91,8 +95,8 @@ func TestNewServer_RegistersFiveTools(t *testing.T) {
 		count++
 		names[tool.Name] = true
 	}
-	if count != 5 {
-		t.Fatalf("registered %d tools, want 5", count)
+	if count != 6 {
+		t.Fatalf("registered %d tools, want 6", count)
 	}
 	want := []string{
 		application.ToolListSpaces,
@@ -100,6 +104,7 @@ func TestNewServer_RegistersFiveTools(t *testing.T) {
 		application.ToolGetTranscript,
 		application.ToolGetSummary,
 		application.ToolGetMeetingContext,
+		application.ToolSearchUsers,
 	}
 	for _, n := range want {
 		if !names[n] {
@@ -250,8 +255,8 @@ func TestAccessLogger_DisabledNoPanic(t *testing.T) {
 
 func TestToolSurface_AlwaysPresent(t *testing.T) {
 	tools := toolSurface()
-	if len(tools) != 5 {
-		t.Fatalf("toolSurface returned %d, want 5", len(tools))
+	if len(tools) != 6 {
+		t.Fatalf("toolSurface returned %d, want 6", len(tools))
 	}
 	for _, tool := range tools {
 		if !tool.AlwaysPresent {

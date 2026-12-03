@@ -222,12 +222,15 @@ func TestHandler_ErrorMapping_ValidationToInvalidParams(t *testing.T) {
 }
 
 func TestHandler_MalformedArgs_AllTools(t *testing.T) {
-	uc := newTestUseCases(&fakeKtalkAPI{})
-	h := NewHandler(uc, &fakeLogger{})
-	names := []string{ToolListRecordings, ToolGetTranscript, ToolGetSummary, ToolGetMeetingContext}
+	useCases := newTestUseCases(&fakeKtalkAPI{})
+	handler := NewHandler(useCases, &fakeLogger{})
+	names := []string{
+		ToolListRecordings, ToolGetTranscript, ToolGetSummary, ToolGetMeetingContext,
+		ToolSearchUsers,
+	}
 	for _, name := range names {
 		req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: name, Arguments: json.RawMessage(`{`)}}
-		res, err := h(context.Background(), req)
+		res, err := handler(context.Background(), req)
 		if err == nil {
 			t.Fatalf("%s: expected InvalidParams for malformed args", name)
 		}
@@ -275,6 +278,63 @@ func TestHandler_GetMeetingContext_UpstreamError_ToolError(t *testing.T) {
 	}
 	if !res.IsError {
 		t.Fatal("expected IsError=true for upstream meeting-context error")
+	}
+}
+
+func TestHandler_SearchUsers_OK(t *testing.T) {
+	api := &fakeKtalkAPI{}
+	uc := newTestUseCases(api)
+	logger := &fakeLogger{}
+	h := NewHandler(uc, logger)
+	res, err := h(context.Background(), callReq(ToolSearchUsers, map[string]any{"space": "acme", "query": "ali"}))
+	if err != nil {
+		t.Fatalf("SearchUsers: %v", err)
+	}
+	if res.IsError || res.StructuredContent == nil {
+		t.Fatalf("expected success, isError=%v", res.IsError)
+	}
+	data := mustMarshal(t, res.StructuredContent)
+	var m map[string]any
+	json.Unmarshal(data, &m)
+	if _, has := m["users"]; !has {
+		t.Fatalf("users missing: %s", data)
+	}
+	if len(api.calls) != 1 || api.calls[0].filter.Query != "ali" {
+		t.Fatalf("SearchUsers filter not forwarded: %+v", api.calls)
+	}
+	assertLogged(t, logger, ToolSearchUsers, "ok")
+}
+
+func TestHandler_SearchUsers_InvalidParams(t *testing.T) {
+	api := &fakeKtalkAPI{}
+	uc := newTestUseCases(api)
+	h := NewHandler(uc, &fakeLogger{})
+	res, err := h(context.Background(), callReq(ToolSearchUsers, map[string]any{"space": "acme", "top": 5000}))
+	if err == nil {
+		t.Fatal("expected InvalidParams for invalid top")
+	}
+	assertInvalidParams(t, err)
+	if res != nil {
+		t.Fatalf("expected nil result, got %+v", res)
+	}
+	if len(api.calls) != 0 {
+		t.Fatalf("port must not be called")
+	}
+}
+
+func TestHandler_SearchUsers_UpstreamError_ToolError(t *testing.T) {
+	sentinel := errors.New("users upstream fail")
+	api := &fakeKtalkAPI{usersFn: func(context.Context, domain.Space, domain.SearchUsersFilter) (domain.UserList, error) {
+		return domain.UserList{}, sentinel
+	}}
+	uc := newTestUseCases(api)
+	h := NewHandler(uc, &fakeLogger{})
+	res, err := h(context.Background(), callReq(ToolSearchUsers, map[string]any{"space": "acme"}))
+	if err != nil {
+		t.Fatalf("expected tool error result, got protocol error: %v", err)
+	}
+	if !res.IsError {
+		t.Fatal("expected IsError=true")
 	}
 }
 
@@ -334,12 +394,12 @@ func TestRegister(t *testing.T) {
 		count++
 		names[tool.Name] = true
 	}
-	if count != 5 {
-		t.Fatalf("server registered %d tools, want 5", count)
+	if count != 6 {
+		t.Fatalf("server registered %d tools, want 6", count)
 	}
 	registeredNames := []string{
 		ToolListSpaces, ToolListRecordings, ToolGetTranscript,
-		ToolGetSummary, ToolGetMeetingContext,
+		ToolGetSummary, ToolGetMeetingContext, ToolSearchUsers,
 	}
 	for _, n := range registeredNames {
 		if !names[n] {

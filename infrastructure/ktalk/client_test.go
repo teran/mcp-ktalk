@@ -564,3 +564,47 @@ func TestGetSummaryErrorPath(t *testing.T) {
 		t.Fatalf("GetSummary error = %v, want KindPermission", err)
 	}
 }
+
+func TestClientSearchUsers(t *testing.T) {
+	var gotPath, gotRawQuery string
+	client, _ := newTestClient(t, func(req *http.Request) (*http.Response, error) {
+		gotPath = req.URL.Path
+		gotRawQuery = req.URL.RawQuery
+
+		return jsonResponse(200, `{"users":[{"key":"u1","firstname":"Alice\u001b[31m"}],"nextPageToken":"next"}`)(req)
+	}, []domain.Space{testSpace(t, "acme")})
+
+	list, err := client.SearchUsers(context.Background(), testSpace(t, "acme"),
+		domain.SearchUsersFilter{Query: "ali", Skip: 5, Top: 20})
+	if err != nil {
+		t.Fatalf("SearchUsers: %v", err)
+	}
+	if gotPath != "/api/Users" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotRawQuery != "query=ali&skip=5&top=20" {
+		t.Fatalf("query = %q", gotRawQuery)
+	}
+	if len(list.Users) != 1 || list.Users[0].FirstName != "Alice" {
+		t.Fatalf("users = %+v", list.Users)
+	}
+	if list.NextPageToken == nil || *list.NextPageToken != "next" {
+		t.Fatalf("NextPageToken = %+v", list.NextPageToken)
+	}
+}
+
+func TestClientSearchUsersNoFilters(t *testing.T) {
+	var gotRawQuery string
+	client, _ := newTestClient(t, func(req *http.Request) (*http.Response, error) {
+		gotRawQuery = req.URL.RawQuery
+
+		return jsonResponse(200, `{"users":[]}`)(req)
+	}, []domain.Space{testSpace(t, "acme")})
+
+	if _, err := client.SearchUsers(context.Background(), testSpace(t, "acme"), domain.SearchUsersFilter{}); err != nil {
+		t.Fatalf("SearchUsers: %v", err)
+	}
+	if gotRawQuery != "" {
+		t.Fatalf("query = %q, want empty", gotRawQuery)
+	}
+}

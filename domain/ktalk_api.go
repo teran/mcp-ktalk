@@ -23,4 +23,8 @@ type KtalkAPI interface {
 
 	// GetSummary returns the summary/protocol of a recording for the given type.
 	GetSummary(ctx context.Context, space Space, recordingKey string, summaryType SummarizationType) (Summary, error)
+
+	// SearchUsers returns the directory users matching the filter (SPEC §4.2
+	// ktalk_search_users).
+	SearchUsers(ctx context.Context, space Space, filter SearchUsersFilter) (UserList, error)
 }

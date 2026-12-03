@@ -22,6 +22,9 @@ type fakeKtalkAPI struct {
 	summaryFn func(ctx context.Context, space domain.Space, recordingKey string,
 		t domain.SummarizationType,
 	) (domain.Summary, error)
+	usersFn func(ctx context.Context, space domain.Space,
+		filter domain.SearchUsersFilter,
+	) (domain.UserList, error)
 
 	calls []apiCall
 }
@@ -31,6 +34,7 @@ type apiCall struct {
 	space  domain.Space
 	key    string
 	typ    domain.SummarizationType
+	filter domain.SearchUsersFilter
 }
 
 func (f *fakeKtalkAPI) record(method string, space domain.Space, key string, typ domain.SummarizationType) {
@@ -70,6 +74,19 @@ func (f *fakeKtalkAPI) GetSummary(ctx context.Context, space domain.Space, recor
 	}
 
 	return domain.Summary{SummaryID: recordingKey, Status: summaryType.String()}, nil
+}
+
+func (f *fakeKtalkAPI) SearchUsers(ctx context.Context, space domain.Space,
+	filter domain.SearchUsersFilter,
+) (domain.UserList, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, apiCall{method: "SearchUsers", space: space, filter: filter})
+	f.mu.Unlock()
+	if f.usersFn != nil {
+		return f.usersFn(ctx, space, filter)
+	}
+
+	return domain.UserList{Users: []domain.User{{Key: "u1"}}}, nil
 }
 
 var _ domain.KtalkAPI = (*fakeKtalkAPI)(nil)

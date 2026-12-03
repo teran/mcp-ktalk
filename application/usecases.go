@@ -149,6 +149,23 @@ func (u *UseCases) GetMeetingContext(ctx context.Context, rawSpace, recordingKey
 	return MeetingContext{Summary: summary, Transcript: transcript}, nil
 }
 
+// SearchUsers returns the directory users matching the filter (SPEC §4.2
+// ktalk_search_users). It validates the space and the filter's value-object
+// invariants before calling the port.
+func (u *UseCases) SearchUsers(ctx context.Context, rawSpace string,
+	filter domain.SearchUsersFilter,
+) (domain.UserList, error) {
+	space, err := u.validateSpace(rawSpace)
+	if err != nil {
+		return domain.UserList{}, err
+	}
+	if err := filter.Validate(); err != nil {
+		return domain.UserList{}, &ValidationError{cause: err}
+	}
+
+	return u.api.SearchUsers(ctx, space, filter)
+}
+
 // validateSpace parses and validates a raw space subdomain and enforces
 // configuration scoping (S08): it must be well-formed (domain.NewSpace) AND one
 // of the configured KTALK_SPACES. Any failure is a ValidationError → InvalidParams.

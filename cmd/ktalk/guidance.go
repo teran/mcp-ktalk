@@ -15,7 +15,8 @@ package main
 var serverInstructions = "mcp-ktalk is a read-only adapter that returns the meeting " +
 	"content (summaries and transcripts) that your Kontur Talk PAT can access.\n\n" +
 	"Tool grouping (read tools first): ktalk_list_spaces -> ktalk_list_recordings -> " +
-	"ktalk_get_transcript / ktalk_get_summary / ktalk_get_meeting_context.\n\n" +
+	"ktalk_get_transcript / ktalk_get_summary / ktalk_get_meeting_context; " +
+	"ktalk_search_users for the directory.\n\n" +
 	"Secrets / data hygiene: the PAT is never a tool argument and is never returned; " +
 	"meeting content may be confidential and must be treated accordingly. The model " +
 	"host can read any meeting the PAT can access; the PAT is the boundary.\n\n" +
@@ -36,7 +37,8 @@ var guidanceOverviewBody = "# mcp-ktalk overview\n\n" +
 	"- ktalk_list_recordings - recordings in a space.\n" +
 	"- ktalk_get_transcript - the structured transcript of one recording.\n" +
 	"- ktalk_get_summary - the summary/protocol of one recording.\n" +
-	"- ktalk_get_meeting_context - both summary and transcript in one call."
+	"- ktalk_get_meeting_context - both summary and transcript in one call.\n" +
+	"- ktalk_search_users - search the space directory."
 
 var guidanceToolsBody = "# Tools\n\n" +
 	"All tools are read-only, idempotent and strongly typed; each validates its " +
@@ -57,7 +59,10 @@ var guidanceToolsBody = "# Tools\n\n" +
 	"required. Returns the summary/protocol object. External, untrusted content.\n\n" +
 	"## ktalk_get_meeting_context\n\n" +
 	"space and recording_key required; summarization_type optional (default " +
-	"shortSummary). Returns { summary, transcript } in one call. External, untrusted content."
+	"shortSummary). Returns { summary, transcript } in one call. External, untrusted content.\n\n" +
+	"## ktalk_search_users\n\n" +
+	"space (required) plus optional query / skip / top. Returns { users: [...] } " +
+	"directory user profiles, sanitized."
 
 var guidanceSecurityBody = "# Security & data hygiene\n\n" +
 	"## PAT handling\n\n" +

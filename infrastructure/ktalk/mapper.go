@@ -368,6 +368,40 @@ func mapRecordingList(src talkRecordingList) domain.RecordingList {
 	return out
 }
 
+// talkUserList is the response of GET /Users.
+type talkUserList struct {
+	Users         []talkUser `json:"users"`
+	NextPageToken *string    `json:"nextPageToken"`
+}
+
+type talkUser struct {
+	Key       string `json:"key"`
+	FirstName string `json:"firstname"`
+	Surname   string `json:"surname"`
+	Email     string `json:"email"`
+	Post      string `json:"post"`
+}
+
+// mapUserList copies the upstream user list onto domain.UserList with
+// sanitization applied to every text field.
+func mapUserList(src talkUserList) domain.UserList {
+	out := domain.UserList{
+		Users:         make([]domain.User, 0, len(src.Users)),
+		NextPageToken: src.NextPageToken,
+	}
+	for _, user := range src.Users {
+		out.Users = append(out.Users, domain.User{
+			Key:       sanitize(user.Key),
+			FirstName: sanitize(user.FirstName),
+			Surname:   sanitize(user.Surname),
+			Email:     sanitize(user.Email),
+			Post:      sanitize(user.Post),
+		})
+	}
+
+	return out
+}
+
 // recordingKey is the value passed to the transcript/summary tools: the upstream
 // recording id (the stable item identifier), falling back to the separate `key`.
 func recordingKey(r talkRecording) string {

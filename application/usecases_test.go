@@ -257,6 +257,57 @@ func TestValidationErrorUnwrap(t *testing.T) {
 	}
 }
 
+func TestSearchUsers_OK(t *testing.T) {
+	api := &fakeKtalkAPI{}
+	uc := newTestUseCases(api)
+	list, err := uc.SearchUsers(context.Background(), "acme", domain.SearchUsersFilter{Query: "ali", Top: 10})
+	if err != nil {
+		t.Fatalf("SearchUsers: %v", err)
+	}
+	if len(list.Users) != 1 || list.Users[0].Key != "u1" {
+		t.Fatalf("SearchUsers result mismatch: %+v", list)
+	}
+	if len(api.calls) != 1 || api.calls[0].method != "SearchUsers" {
+		t.Fatalf("SearchUsers not forwarded: %+v", api.calls)
+	}
+	if api.calls[0].filter.Query != "ali" || api.calls[0].filter.Top != 10 {
+		t.Fatalf("SearchUsers filter mismatch: %+v", api.calls[0].filter)
+	}
+}
+
+func TestSearchUsers_Validation(t *testing.T) {
+	api := &fakeKtalkAPI{}
+	useCases := newTestUseCases(api)
+	for _, testCase := range []struct {
+		space  string
+		filter domain.SearchUsersFilter
+	}{
+		{"", domain.SearchUsersFilter{}},
+		{"nope", domain.SearchUsersFilter{}},
+		{"BAD!", domain.SearchUsersFilter{}},
+		{"acme", domain.SearchUsersFilter{Skip: -1}},
+		{"acme", domain.SearchUsersFilter{Top: 5000}},
+	} {
+		_, err := useCases.SearchUsers(context.Background(), testCase.space, testCase.filter)
+		assertValidationError(t, err)
+	}
+	if len(api.calls) != 0 {
+		t.Fatalf("port must not be called on validation failure, got %d calls", len(api.calls))
+	}
+}
+
+func TestSearchUsers_UpstreamError(t *testing.T) {
+	sentinel := errors.New("users fail")
+	api := &fakeKtalkAPI{usersFn: func(context.Context, domain.Space, domain.SearchUsersFilter) (domain.UserList, error) {
+		return domain.UserList{}, sentinel
+	}}
+	uc := newTestUseCases(api)
+	_, err := uc.SearchUsers(context.Background(), "acme", domain.SearchUsersFilter{})
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("expected upstream error to pass through, got %v", err)
+	}
+}
+
 func assertValidationError(t *testing.T, err error) {
 	t.Helper()
 	if err == nil {

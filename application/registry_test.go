@@ -9,8 +9,8 @@ import (
 
 func TestRegisteredTools_AllFivePresent(t *testing.T) {
 	tools := RegisteredTools()
-	if len(tools) != 5 {
-		t.Fatalf("RegisteredTools() returned %d tools, want 5", len(tools))
+	if len(tools) != 6 {
+		t.Fatalf("RegisteredTools() returned %d tools, want 6", len(tools))
 	}
 
 	wantNames := []string{
@@ -19,6 +19,7 @@ func TestRegisteredTools_AllFivePresent(t *testing.T) {
 		ToolGetTranscript,
 		ToolGetSummary,
 		ToolGetMeetingContext,
+		ToolSearchUsers,
 	}
 	for i, want := range wantNames {
 		if tools[i].Name != want {
@@ -34,6 +35,7 @@ func TestRegisteredTools_Annotations(t *testing.T) {
 		ToolGetTranscript:     true,
 		ToolGetSummary:        true,
 		ToolGetMeetingContext: true,
+		ToolSearchUsers:       false,
 	}
 	for _, tool := range RegisteredTools() {
 		if tool.Annotations == nil {
@@ -73,6 +75,7 @@ func TestRegisteredTools_RequiredParams(t *testing.T) {
 		ToolGetTranscript:     {"space", "recording_key"},
 		ToolGetSummary:        {"space", "recording_key", "summarization_type"},
 		ToolGetMeetingContext: {"space", "recording_key"},
+		ToolSearchUsers:       {"space"},
 	}
 	for _, tool := range RegisteredTools() {
 		s := asSchema(t, tool)
@@ -140,7 +143,7 @@ func TestToolNameConstantsUnique(t *testing.T) {
 	seen := map[string]bool{}
 	names := []string{
 		ToolListSpaces, ToolListRecordings, ToolGetTranscript,
-		ToolGetSummary, ToolGetMeetingContext,
+		ToolGetSummary, ToolGetMeetingContext, ToolSearchUsers,
 	}
 	for _, n := range names {
 		if seen[n] {
