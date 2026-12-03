@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -63,7 +64,14 @@ func TestSummaryConstruction(t *testing.T) {
 		HiddenAt:            "",
 		CanChangeVisibility: true,
 		Chunks: []SummaryChunk{
-			{Type: "paragraph", Timestamp: "2024-01-01T09:00:00Z", Version: 1, Text: "outcome", HiddenStatus: "visible"},
+			{
+				Type:         "paragraph",
+				Timestamp:    123,
+				Version:      1,
+				Text:         "outcome",
+				Data:         map[string]any{"headline": "H", "topics": []any{"a", "b"}},
+				HiddenStatus: &HiddenStatus{IsHidden: false, HiddenReason: ""},
+			},
 		},
 	}
 
@@ -75,6 +83,24 @@ func TestSummaryConstruction(t *testing.T) {
 	}
 	if summary.Hidden {
 		t.Fatal("expected Hidden false")
+	}
+	// The Data field exists on the chunk and round-trips through JSON.
+	if summary.Chunks[0].Data["headline"] != "H" {
+		t.Fatalf("Chunks[0].Data[headline] = %v, want H", summary.Chunks[0].Data["headline"])
+	}
+	b, err := json.Marshal(summary)
+	if err != nil {
+		t.Fatalf("marshal summary: %v", err)
+	}
+	var decoded Summary
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		t.Fatalf("unmarshal summary: %v", err)
+	}
+	if len(decoded.Chunks) != 1 || decoded.Chunks[0].Data == nil {
+		t.Fatalf("decoded chunks: %+v, want 1 chunk with non-nil Data", decoded.Chunks)
+	}
+	if decoded.Chunks[0].Data["headline"] != "H" {
+		t.Fatalf("decoded Chunks[0].Data[headline] = %v, want H", decoded.Chunks[0].Data["headline"])
 	}
 }
 

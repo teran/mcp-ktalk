@@ -10,7 +10,7 @@ func TestTranscriptConstruction(t *testing.T) {
 		Tracks: []Track{
 			{
 				TrackID: "trk1",
-				Speaker: "Alice",
+				Speaker: Speaker{UserKey: "u1", FirstName: "Alice"},
 				Chunks: []Chunk{
 					{
 						ChunkID:                 "c1",
@@ -27,14 +27,14 @@ func TestTranscriptConstruction(t *testing.T) {
 			},
 		},
 		Errors: []Error{
-			{Code: "E1", Message: "partial"},
+			{StartTime: "0", EndTime: "1", Message: "partial"},
 		},
 	}
 
 	if transcript.Status != "completed" || transcript.TranscriptID != "t1" {
 		t.Fatalf("transcript fields mismatch: %+v", transcript)
 	}
-	if len(transcript.Tracks) != 1 || transcript.Tracks[0].Speaker != "Alice" {
+	if len(transcript.Tracks) != 1 || transcript.Tracks[0].Speaker.FirstName != "Alice" {
 		t.Fatalf("tracks mismatch: %+v", transcript.Tracks)
 	}
 	chunk := transcript.Tracks[0].Chunks[0]
@@ -44,7 +44,7 @@ func TestTranscriptConstruction(t *testing.T) {
 	if len(chunk.Words) != 1 || chunk.Words[0].Text != "hello" {
 		t.Fatalf("words mismatch: %+v", chunk.Words)
 	}
-	if len(transcript.Errors) != 1 || transcript.Errors[0].Code != "E1" {
+	if len(transcript.Errors) != 1 || transcript.Errors[0].Message != "partial" {
 		t.Fatalf("errors mismatch: %+v", transcript.Errors)
 	}
 }

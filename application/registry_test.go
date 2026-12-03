@@ -150,6 +150,96 @@ func TestToolNameConstantsUnique(t *testing.T) {
 	}
 }
 
+// TestTranscriptSchema_SpeakerIsObject pins that the transcript output schema
+// models `speaker` as an object (matching the real upstream TalkUserRef), so
+// strict clients receive the correct shape (SPEC §4.1 / S09).
+func TestTranscriptSchema_SpeakerIsObject(t *testing.T) {
+	var tool *mcp.Tool
+	for _, t2 := range RegisteredTools() {
+		if t2.Name == ToolGetTranscript {
+			tool = t2
+		}
+	}
+	if tool == nil {
+		t.Fatal("ktalk_get_transcript not registered")
+	}
+	out, _ := tool.OutputSchema.(map[string]any)
+	props, _ := out["properties"].(map[string]any)
+	tracks, _ := props["tracks"].(map[string]any)
+	items, _ := tracks["items"].(map[string]any)
+	tprops, _ := items["properties"].(map[string]any)
+	spk, ok := tprops["speaker"].(map[string]any)
+	if !ok || spk["type"] != "object" {
+		t.Fatalf("speaker schema = %v, want object", tprops["speaker"])
+	}
+	sprops, _ := spk["properties"].(map[string]any)
+	for _, k := range []string{"is_anonymous", "anonymous_id", "anonymous_name", "user_key", "firstname", "surname"} {
+		if _, ok := sprops[k]; !ok {
+			t.Errorf("speaker schema missing key %q", k)
+		}
+	}
+}
+
+// TestSummarySchema_HiddenStatusObject pins that the summary output schema
+// models each chunk's hidden_status as a nested object (matching the real
+// upstream TalkSummaryHiddenStatus).
+func TestSummarySchema_HiddenStatusObject(t *testing.T) {
+	var tool *mcp.Tool
+	for _, t2 := range RegisteredTools() {
+		if t2.Name == ToolGetSummary {
+			tool = t2
+		}
+	}
+	if tool == nil {
+		t.Fatal("ktalk_get_summary not registered")
+	}
+	out, _ := tool.OutputSchema.(map[string]any)
+	props, _ := out["properties"].(map[string]any)
+	chunks, _ := props["chunks"].(map[string]any)
+	items, _ := chunks["items"].(map[string]any)
+	cprops, _ := items["properties"].(map[string]any)
+	hs, ok := cprops["hidden_status"].(map[string]any)
+	if !ok || hs["type"] != "object" {
+		t.Fatalf("hidden_status schema = %v, want object", cprops["hidden_status"])
+	}
+	hprops, _ := hs["properties"].(map[string]any)
+	for _, k := range []string{"is_hidden", "hidden_reason", "hidden_by", "hidden_at"} {
+		if _, ok := hprops[k]; !ok {
+			t.Errorf("hidden_status schema missing key %q", k)
+		}
+	}
+}
+
+// TestSummarySchema_ChunkTextAndData pins that each summary chunk's schema
+// exposes BOTH `text` (string) and `data` (object) properties — `data` is the
+// best-effort decoded JSON blob.
+func TestSummarySchema_ChunkTextAndData(t *testing.T) {
+	var tool *mcp.Tool
+	for _, t2 := range RegisteredTools() {
+		if t2.Name == ToolGetSummary {
+			tool = t2
+		}
+	}
+	if tool == nil {
+		t.Fatal("ktalk_get_summary not registered")
+	}
+	out, _ := tool.OutputSchema.(map[string]any)
+	props, _ := out["properties"].(map[string]any)
+	chunks, _ := props["chunks"].(map[string]any)
+	items, _ := chunks["items"].(map[string]any)
+	cprops, _ := items["properties"].(map[string]any)
+
+	text, present := cprops["text"].(map[string]any)
+	if !present || text["type"] != "string" {
+		t.Fatalf("chunk text schema = %v, want string", cprops["text"])
+	}
+
+	data, isObj := cprops["data"].(map[string]any)
+	if !isObj || data["type"] != "object" {
+		t.Fatalf("chunk data schema = %v, want object", cprops["data"])
+	}
+}
+
 // asSchema returns the tool's InputSchema normalized through JSON so all array
 // values are []any regardless of how the schema was built.
 func asSchema(t *testing.T, tool *mcp.Tool) map[string]any {

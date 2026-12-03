@@ -275,7 +275,7 @@ func transcriptSchema() map[string]any {
 					"type": "object",
 					"properties": map[string]any{
 						"track_id": strProp(""),
-						"speaker":  strProp(""),
+						"speaker":  speakerSchema(),
 						"chunks": map[string]any{
 							"type": "array",
 							"items": map[string]any{
@@ -308,13 +308,33 @@ func transcriptSchema() map[string]any {
 			"errors": map[string]any{
 				"type": "array",
 				"items": map[string]any{
-					"type":       "object",
-					"properties": map[string]any{"code": strProp(""), "message": strProp("")},
+					"type": "object",
+					"properties": map[string]any{
+						"start_time": strProp(""),
+						"end_time":   strProp(""),
+						"message":    strProp(""),
+					},
 				},
 			},
 			"transcript_id": strProp(""),
 		},
 		"additionalProperties": false,
+	}
+}
+
+// speakerSchema is the JSON Schema for a transcript track's speaker object
+// (per upstream TalkUserRef; SPEC §4.1).
+func speakerSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"is_anonymous":   map[string]any{"type": "boolean"},
+			"anonymous_id":   strProp(""),
+			"anonymous_name": strProp(""),
+			"user_key":       strProp(""),
+			"firstname":      strProp(""),
+			"surname":        strProp(""),
+		},
 	}
 }
 
@@ -332,11 +352,20 @@ func summarySchema() map[string]any {
 				"items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"type":          strProp(""),
-						"timestamp":     strProp(""),
-						"version":       map[string]any{"type": "integer"},
-						"text":          strProp(""),
-						"hidden_status": strProp(""),
+						"type":      strProp(""),
+						"timestamp": map[string]any{"type": "integer"},
+						"version":   map[string]any{"type": "integer"},
+						"text":      strProp(""),
+						"data":      map[string]any{"type": "object"},
+						"hidden_status": map[string]any{
+							"type": "object",
+							"properties": map[string]any{
+								"is_hidden":     map[string]any{"type": "boolean"},
+								"hidden_reason": strProp(""),
+								"hidden_by":     strProp(""),
+								"hidden_at":     strProp(""),
+							},
+						},
 					},
 				},
 			},

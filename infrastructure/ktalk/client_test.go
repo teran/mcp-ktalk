@@ -315,10 +315,10 @@ func TestClientGetTranscript(t *testing.T) {
 		gotPath = req.URL.Path
 
 		return jsonResponse(200, `{
-			"status":"ok","status_message":"","transcript_id":"tr-1",
-			"tracks":[{"track_id":"t1","speaker":"\u001b[31mAlice\u001b[0m","chunks":[
-				{"chunk_id":"c1","text":"hello \u001b[1mworld\u001b[0m","words":[
-					{"start":0,"end":5,"text":"hello","confidence":0.9}],"confidence":0.8}]}],
+			"status":"ok","statusMessage":"","transcriptId":"tr-1",
+			"tracks":[{"trackId":"t1","speaker":{"userInfo":{"key":"u1","firstname":"\u001b[31mAlice\u001b[0m"}},"chunks":[
+				{"chunkId":"c1","text":"hello \u001b[1mworld\u001b[0m","words":[
+					{"startTimeOffsetInMillis":0,"endTimeOffsetInMillis":5,"text":"hello","confidence":0.9}],"confidence":0.8}]}],
 			"errors":[]}`)(req)
 	}, []domain.Space{testSpace(t, "acme")})
 
@@ -335,8 +335,11 @@ func TestClientGetTranscript(t *testing.T) {
 	if transcript.TranscriptID != "tr-1" {
 		t.Fatalf("TranscriptID = %q", transcript.TranscriptID)
 	}
-	if transcript.Tracks[0].Speaker != "Alice" {
-		t.Fatalf("speaker not sanitized: %q", transcript.Tracks[0].Speaker)
+	if transcript.Tracks[0].Speaker.FirstName != "Alice" {
+		t.Fatalf("speaker not sanitized: %q", transcript.Tracks[0].Speaker.FirstName)
+	}
+	if transcript.Tracks[0].Speaker.UserKey != "u1" {
+		t.Fatalf("speaker user key = %q, want u1", transcript.Tracks[0].Speaker.UserKey)
 	}
 	if transcript.Tracks[0].Chunks[0].Text != "hello world" {
 		t.Fatalf("chunk text not sanitized: %q", transcript.Tracks[0].Chunks[0].Text)
@@ -347,16 +350,20 @@ func TestClientGetTranscript(t *testing.T) {
 }
 
 func TestClientGetSummary(t *testing.T) {
-	var gotPath, gotType string
+	var gotPath, gotRawQuery string
 	client, transport := newTestClient(t, func(req *http.Request) (*http.Response, error) {
 		gotPath = req.URL.Path
-		gotType = req.URL.Query().Get("summarization_type")
+		gotRawQuery = req.URL.RawQuery
 
 		return jsonResponse(200, `{
-			"summary_id":"sm-1","status":"done","started_at":"2026-01-01T00:00:00Z",
-			"chunks":[{"type":"text","timestamp":"0","version":1,
-				"text":"outcome \u001b[31mdecided\u001b[0m","hidden_status":"visible"}],
-			"hidden":false,"hidden_reason":"","hidden_by":"","hidden_at":"","can_change_visibility":true}`)(req)
+			"summaryId":"sm-1","status":"done","startedAt":"2026-01-01T00:00:00Z",
+			"chunks":[
+				{"type":"text","timestamp":0,"version":1,
+					"text":"outcome \u001b[31mdecided\u001b[0m","hiddenStatus":{"isHidden":false}},
+				{"type":"briefsummaryWithHighlights","timestamp":1,"version":2,
+					"text":"{\"headline\":\"H\",\"summary\":\"S\"}"}
+			],
+			"hidden":false,"hiddenReason":"","hiddenBy":null,"hiddenAt":"","canChangeVisibility":true}`)(req)
 	}, []domain.Space{testSpace(t, "acme")})
 
 	summary, err := client.GetSummary(context.Background(), testSpace(t, "acme"), "rec-1",
@@ -367,11 +374,13 @@ func TestClientGetSummary(t *testing.T) {
 	if len(transport.requests()) != 1 {
 		t.Fatalf("expected 1 request, got %d", len(transport.requests()))
 	}
-	if gotPath != "/api/recordings/rec-1/summary" {
-		t.Fatalf("path = %q, want /api/recordings/rec-1/summary", gotPath)
+	// The summarization type is a PATH SEGMENT, not a query param.
+	if gotPath != "/api/recordings/rec-1/summary/protocol" {
+		t.Fatalf("path = %q, want /api/recordings/rec-1/summary/protocol", gotPath)
 	}
-	if gotType != "protocol" {
-		t.Fatalf("summarization_type = %q, want protocol", gotType)
+	// The query string must no longer carry summarization_type.
+	if gotRawQuery != "" {
+		t.Fatalf("raw query = %q, want empty (summarization_type must not be a query param)", gotRawQuery)
 	}
 	if summary.SummaryID != "sm-1" {
 		t.Fatalf("SummaryID = %q", summary.SummaryID)
@@ -379,17 +388,67 @@ func TestClientGetSummary(t *testing.T) {
 	if summary.Chunks[0].Text != "outcome decided" {
 		t.Fatalf("summary text not sanitized: %q", summary.Chunks[0].Text)
 	}
+	// A JSON-blob chunk decodes best-effort into Data on the client path too.
+	if summary.Chunks[1].Data == nil ||
+		summary.Chunks[1].Data["headline"] != "H" || summary.Chunks[1].Data["summary"] != "S" {
+		t.Fatalf("Chunks[1].Data = %v, want headline=H summary=S", summary.Chunks[1].Data)
+	}
 	if !summary.CanChangeVisibility {
 		t.Fatal("CanChangeVisibility should be true")
 	}
 }
 
+func TestClientGetSummaryTypeAsPathSegment(t *testing.T) {
+	tests := []struct {
+		name     string
+		typ      domain.SummarizationType
+		wantPath string
+	}{
+		{
+			name: "short summary", typ: domain.SummarizationTypeShortSummary,
+			wantPath: "/api/recordings/rec-1/summary/shortSummary",
+		},
+		{
+			name: "protocol", typ: domain.SummarizationTypeProtocol,
+			wantPath: "/api/recordings/rec-1/summary/protocol",
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			var gotPath, gotRawQuery string
+			client, transport := newTestClient(t, func(req *http.Request) (*http.Response, error) {
+				gotPath = req.URL.Path
+				gotRawQuery = req.URL.RawQuery
+
+				return jsonResponse(200, `{
+					"summaryId":"sm-1","status":"done","startedAt":"2026-01-01T00:00:00Z",
+					"chunks":[],"hidden":false,"hiddenReason":"","hiddenBy":null,"hiddenAt":"","canChangeVisibility":true}`)(req)
+			}, []domain.Space{testSpace(t, "acme")})
+
+			if _, err := client.GetSummary(context.Background(), testSpace(t, "acme"), "rec-1", testCase.typ); err != nil {
+				t.Fatalf("GetSummary(%s): %v", testCase.typ, err)
+			}
+			if len(transport.requests()) != 1 {
+				t.Fatalf("expected 1 request, got %d", len(transport.requests()))
+			}
+			if gotPath != testCase.wantPath {
+				t.Fatalf("path = %q, want %q", gotPath, testCase.wantPath)
+			}
+			// Type must be a path segment, never a query param.
+			if gotRawQuery != "" {
+				t.Fatalf("raw query = %q, want empty", gotRawQuery)
+			}
+		})
+	}
+}
+
 func TestClientListRecordingsMaps(t *testing.T) {
-	client, transport := newTestClient(t, jsonResponse(200, `{"recordings":[{"key":"k1",
-		"title":"Standup\u001b[31m","room_name":"r1","participants_count":2,
-		"duration":60,"size":100,"can_be_removed":true,
-		"participants":[{"id":"p1","name":"Alice"}]}],
-		"next_page_token":"next","prev_page_token":null}`), []domain.Space{testSpace(t, "acme")})
+	client, transport := newTestClient(t, jsonResponse(200, `{"recordings":[{"id":"k1","key":"key-1",
+		"title":"Standup\u001b[31m","roomName":"r1","participantsCount":2,
+		"duration":60,"size":100,"canBeRemoved":true,
+		"participants":[{"userInfo":{"key":"p1","firstname":"Alice","surname":"Smith"}}]}],
+		"nextPageToken":"next","prevPageToken":null}`), []domain.Space{testSpace(t, "acme")})
 
 	list, err := client.ListRecordings(context.Background(), testSpace(t, "acme"), domain.ListRecordingsFilter{})
 	if err != nil {
@@ -404,11 +463,14 @@ func TestClientListRecordingsMaps(t *testing.T) {
 	if list.Recordings[0].Title != "Standup" {
 		t.Fatalf("title not sanitized: %q", list.Recordings[0].Title)
 	}
+	if list.Recordings[0].Key != "k1" {
+		t.Fatalf("Key = %q, want k1 (from id)", list.Recordings[0].Key)
+	}
 	if list.NextPageToken == nil || *list.NextPageToken != "next" {
 		t.Fatalf("NextPageToken = %+v", list.NextPageToken)
 	}
-	if list.Recordings[0].Participants[0].Name != "Alice" {
-		t.Fatalf("participant name = %q", list.Recordings[0].Participants[0].Name)
+	if list.Recordings[0].Participants[0].Name != "Alice Smith" {
+		t.Fatalf("participant name = %q, want 'Alice Smith'", list.Recordings[0].Participants[0].Name)
 	}
 }
 

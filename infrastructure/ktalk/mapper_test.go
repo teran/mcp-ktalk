@@ -2,6 +2,7 @@ package ktalk
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -60,7 +61,9 @@ func TestMapTranscript(t *testing.T) {
 		Tracks: []talkTrack{
 			{
 				TrackID: "t1",
-				Speaker: "Alice\x1b]8;;http://evil\x07",
+				Speaker: talkUserRef{
+					UserInfo: &talkUserInfo{Key: "u1", FirstName: "Alice\x1b]8;;http://evil\x07"},
+				},
 				Chunks: []talkChunk{
 					{
 						ChunkID:            "c1",
@@ -68,14 +71,14 @@ func TestMapTranscript(t *testing.T) {
 						TimeOffsetInMillis: 100,
 						Confidence:         0.9,
 						Words: []talkWord{
-							{Start: 0, End: 5, Text: "hello\x00", Confidence: 0.8},
-							{Start: 6, End: 11, Text: "world", Confidence: 0.9},
+							{StartTimeOffsetInMillis: 0, EndTimeOffsetInMillis: 5, Text: "hello\x00", Confidence: 0.8},
+							{StartTimeOffsetInMillis: 6, EndTimeOffsetInMillis: 11, Text: "world", Confidence: 0.9},
 						},
 					},
 				},
 			},
 		},
-		Errors: []talkError{{Code: "E1", Message: "noise\x1b[K"}},
+		Errors: []talkError{{StartTime: "0", EndTime: "5", Message: "noise\x1b[K"}},
 	}
 
 	out := mapTranscript(input)
@@ -85,8 +88,11 @@ func TestMapTranscript(t *testing.T) {
 	if out.StatusMessage != "all good" {
 		t.Fatalf("StatusMessage = %q, want 'all good'", out.StatusMessage)
 	}
-	if out.Tracks[0].Speaker != "Alice" {
-		t.Fatalf("Speaker = %q, want Alice", out.Tracks[0].Speaker)
+	if out.Tracks[0].Speaker.FirstName != "Alice" {
+		t.Fatalf("Speaker.FirstName = %q, want Alice", out.Tracks[0].Speaker.FirstName)
+	}
+	if out.Tracks[0].Speaker.UserKey != "u1" {
+		t.Fatalf("Speaker.UserKey = %q, want u1", out.Tracks[0].Speaker.UserKey)
 	}
 	if out.Tracks[0].Chunks[0].Text != "hello world" {
 		t.Fatalf("Chunk text = %q, want 'hello world'", out.Tracks[0].Chunks[0].Text)
@@ -123,11 +129,26 @@ func TestMapSummary(t *testing.T) {
 		StartedAt:           "2026-01-01T00:00:00Z",
 		Hidden:              true,
 		HiddenReason:        "manual\x1b[0m",
-		HiddenBy:            "bob",
+		HiddenBy:            &talkUserRef{UserInfo: &talkUserInfo{Key: "bob"}},
 		HiddenAt:            "2026-01-02T00:00:00Z",
 		CanChangeVisibility: false,
 		Chunks: []talkSummaryChunk{
-			{Type: "text", Timestamp: "0", Version: 1, Text: "summary\x1b[31mtext", HiddenStatus: "visible"},
+			{
+				Type:      "text",
+				Timestamp: 0,
+				Version:   1,
+				Text:      "summary\x1b[31mtext",
+				HiddenStatus: &talkHiddenStatus{
+					IsHidden: true, HiddenReason: "private",
+					HiddenBy: &talkUserRef{UserInfo: &talkUserInfo{Key: "carol"}},
+				},
+			},
+			{
+				Type:      "briefsummaryWithHighlights",
+				Timestamp: 1,
+				Version:   2,
+				Text:      `{"headline":"H","summary":"S"}`,
+			},
 		},
 	}
 
@@ -135,14 +156,107 @@ func TestMapSummary(t *testing.T) {
 	if out.HiddenReason != "manual" {
 		t.Fatalf("HiddenReason = %q, want manual", out.HiddenReason)
 	}
+	if out.HiddenBy != "bob" {
+		t.Fatalf("HiddenBy = %q, want bob", out.HiddenBy)
+	}
 	if out.Chunks[0].Text != "summarytext" {
 		t.Fatalf("Chunk text = %q, want summarytext", out.Chunks[0].Text)
 	}
-	if out.Chunks[0].Version != 1 || out.Chunks[0].Type != "text" {
+	if out.Chunks[0].Version != 1 || out.Chunks[0].Type != "text" || out.Chunks[0].Timestamp != 0 {
 		t.Fatalf("Chunk struct not preserved: %+v", out.Chunks[0])
+	}
+	if out.Chunks[0].HiddenStatus == nil || !out.Chunks[0].HiddenStatus.IsHidden ||
+		out.Chunks[0].HiddenStatus.HiddenBy != "carol" {
+		t.Fatalf("Chunk HiddenStatus not mapped: %+v", out.Chunks[0].HiddenStatus)
+	}
+	// A chunk whose Text is a JSON blob yields a best-effort decoded Data.
+	if out.Chunks[1].Data == nil {
+		t.Fatalf("Chunks[1].Data = nil, want decoded object for JSON blob text")
+	}
+	if out.Chunks[1].Data["headline"] != "H" || out.Chunks[1].Data["summary"] != "S" {
+		t.Fatalf("Chunks[1].Data = %v, want headline=H summary=S", out.Chunks[1].Data)
 	}
 	if !out.Hidden || out.CanChangeVisibility {
 		t.Fatalf("bool fields not preserved: %+v", out)
+	}
+}
+
+// TestMapSummaryDecodesJSON pins the best-effort `data` field: a chunk whose
+// Text is valid JSON is decoded into Data; malformed/non-JSON text must yield a
+// nil Data and never propagate an error (the mapper still succeeds and Text is
+// preserved).
+func TestMapSummaryDecodesJSON(t *testing.T) {
+	tests := []struct {
+		name    string
+		text    string
+		wantNil bool
+		want    map[string]any
+	}{
+		{
+			name: "headline and summary", text: `{"headline":"Подготовка","summary":"Текст"}`,
+			want: map[string]any{"headline": "Подготовка", "summary": "Текст"},
+		},
+		{
+			name: "topics array", text: `{"title":"Темы","topics":[{"title":"A","content":"B"}]}`,
+			want: map[string]any{"title": "Темы", "topics": []any{map[string]any{"title": "A", "content": "B"}}},
+		},
+		{name: "malformed plain prose", text: `plain prose, not json`, wantNil: true},
+		{name: "malformed opening brace", text: `{not json`, wantNil: true},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			out := mapSummary(talkSummary{
+				Chunks: []talkSummaryChunk{
+					{Type: "x", Text: testCase.text},
+				},
+			})
+			if len(out.Chunks) != 1 {
+				t.Fatalf("len(chunks) = %d, want 1", len(out.Chunks))
+			}
+			// The mapper must succeed on malformed text, and Text is preserved.
+			if out.Chunks[0].Text != testCase.text {
+				t.Fatalf("Chunks[0].Text = %q, want %q (Text must be preserved)", out.Chunks[0].Text, testCase.text)
+			}
+			data := out.Chunks[0].Data
+			if testCase.wantNil {
+				if data != nil {
+					t.Fatalf("data = %v, want nil", data)
+				}
+			} else {
+				if data == nil {
+					t.Fatal("data = nil, want decoded object")
+				}
+				for key, wantVal := range testCase.want {
+					if !reflect.DeepEqual(data[key], wantVal) {
+						t.Fatalf("data[%q] = %v, want %v", key, data[key], wantVal)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestMapSummaryDataNilForPlainText pins that a chunk with plain (non-JSON) or
+// empty text has a nil Data field while its Text is still preserved verbatim.
+func TestMapSummaryDataNilForPlainText(t *testing.T) {
+	out := mapSummary(talkSummary{
+		Chunks: []talkSummaryChunk{
+			{Type: "paragraph", Text: "a plain summary line"},
+			{Type: "text", Text: ""},
+		},
+	})
+	wantTexts := []string{"a plain summary line", ""}
+	if len(out.Chunks) != len(wantTexts) {
+		t.Fatalf("len(chunks) = %d, want %d", len(out.Chunks), len(wantTexts))
+	}
+	for i, chunk := range out.Chunks {
+		if chunk.Data != nil {
+			t.Fatalf("Chunks[%d].Data = %v, want nil", i, chunk.Data)
+		}
+		if chunk.Text != wantTexts[i] {
+			t.Fatalf("Chunks[%d].Text = %q, want %q", i, chunk.Text, wantTexts[i])
+		}
 	}
 }
 
@@ -151,7 +265,8 @@ func TestMapRecordingList(t *testing.T) {
 	input := talkRecordingList{
 		Recordings: []talkRecording{
 			{
-				Key:               "k1",
+				ID:                "k1",
+				Key:               "key-1",
 				Title:             "Standup\x1b[31m",
 				CreatedDate:       "d1",
 				ModifiedDate:      "d2",
@@ -160,9 +275,9 @@ func TestMapRecordingList(t *testing.T) {
 				Duration:          60,
 				Size:              100,
 				CanBeRemoved:      true,
-				Participants: []talkParticipant{
-					{ID: "p1", Name: "Alice\x1b]8;;u\x07"},
-					{ID: "p2", Name: "Bob"},
+				Participants: []talkUserRef{
+					{UserInfo: &talkUserInfo{Key: "p1", FirstName: "Alice", Surname: "Smith"}},
+					{IsAnonymous: true, AnonymousID: "anon-1", AnonymousName: "Guest"},
 				},
 			},
 		},
@@ -176,14 +291,33 @@ func TestMapRecordingList(t *testing.T) {
 	if out.Recordings[0].RoomName != "room" {
 		t.Fatalf("RoomName = %q, want room", out.Recordings[0].RoomName)
 	}
-	if out.Recordings[0].Participants[0].Name != "Alice" {
-		t.Fatalf("Participant name = %q, want Alice", out.Recordings[0].Participants[0].Name)
+	if out.Recordings[0].Key != "k1" {
+		t.Fatalf("Key = %q, want k1 (from id)", out.Recordings[0].Key)
+	}
+	if out.Recordings[0].Participants[0].Name != "Alice Smith" {
+		t.Fatalf("Participant name = %q, want 'Alice Smith'", out.Recordings[0].Participants[0].Name)
+	}
+	if out.Recordings[0].Participants[1].Name != "Guest" {
+		t.Fatalf("Anonymous participant name = %q, want Guest", out.Recordings[0].Participants[1].Name)
 	}
 	if out.NextPageToken == nil || *out.NextPageToken != "next-token" {
 		t.Fatalf("NextPageToken mismatch: %+v", out.NextPageToken)
 	}
 	if out.Recordings[0].ParticipantsCount != 2 || out.Recordings[0].Duration != 60 {
 		t.Fatalf("numeric fields not preserved: %+v", out.Recordings[0])
+	}
+}
+
+// TestMapRecordingListKeyFallback verifies the recording identifier falls back
+// from the upstream `id` to the upstream `key` when `id` is absent.
+func TestMapRecordingListKeyFallback(t *testing.T) {
+	withID := mapRecordingList(talkRecordingList{Recordings: []talkRecording{{ID: "id-1", Key: "key-1"}}})
+	if withID.Recordings[0].Key != "id-1" {
+		t.Fatalf("with id: Key = %q, want id-1", withID.Recordings[0].Key)
+	}
+	noID := mapRecordingList(talkRecordingList{Recordings: []talkRecording{{Key: "key-1"}}})
+	if noID.Recordings[0].Key != "key-1" {
+		t.Fatalf("without id: Key = %q, want key-1", noID.Recordings[0].Key)
 	}
 }
 
@@ -204,16 +338,21 @@ func TestMalformedJSONUnmarshal(t *testing.T) {
 }
 
 func TestUpstreamStructTags(t *testing.T) {
-	// Sanity: the upstream structs decode from the exact JSON keys the domain
-	// models use, so a full round-trip through encoding/json works for the
-	// client path.
-	raw := `{"status":"ok","status_message":"","tracks":[{"track_id":"t","speaker":"s",` +
-		`"chunks":[{"chunk_id":"c","text":"hi","words":[]}]}],"errors":[],"transcript_id":"id"}`
-	var up talkTranscript
-	if err := json.Unmarshal([]byte(raw), &up); err != nil {
+	// Sanity: the upstream structs decode from the exact camelCase JSON keys of
+	// the real Kontur Talk API, so a full round-trip through encoding/json works
+	// for the client path.
+	raw := `{"status":"ok","statusMessage":"","tracks":[{"trackId":"t",
+		"speaker":{"anonymousId":"spk","anonymousName":"s","userInfo":{"key":"u","firstname":"S","surname":"N"}},
+		"chunks":[{"chunkId":"c","text":"hi","words":[
+			{"startTimeOffsetInMillis":0,"endTimeOffsetInMillis":5,"text":"hi","confidence":0.9}]}]}],
+		"errors":[{"startTime":"0","endTime":"1","message":"err"}],"transcriptId":"id"}`
+	var transcript talkTranscript
+	if err := json.Unmarshal([]byte(raw), &transcript); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if up.Status != "ok" || up.Tracks[0].Speaker != "s" || up.Tracks[0].Chunks[0].Text != "hi" {
-		t.Fatalf("round-trip mismatch: %+v", up)
+	if transcript.Status != "ok" || transcript.Tracks[0].Speaker.UserInfo.Key != "u" ||
+		transcript.Tracks[0].Speaker.AnonymousName != "s" || transcript.Tracks[0].Chunks[0].Text != "hi" ||
+		len(transcript.Tracks[0].Chunks[0].Words) != 1 || transcript.Errors[0].Message != "err" {
+		t.Fatalf("round-trip mismatch: %+v", transcript)
 	}
 }

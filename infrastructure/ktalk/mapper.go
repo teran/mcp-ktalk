@@ -1,6 +1,7 @@
 package ktalk
 
 import (
+	"encoding/json"
 	"strings"
 
 	"github.com/teran/mcp-ktalk/domain"
@@ -15,86 +16,106 @@ import (
 
 type talkTranscript struct {
 	Status        string      `json:"status"`
-	StatusMessage string      `json:"status_message"`
+	StatusMessage string      `json:"statusMessage"`
 	Tracks        []talkTrack `json:"tracks"`
 	Errors        []talkError `json:"errors"`
-	TranscriptID  string      `json:"transcript_id"`
+	TranscriptID  string      `json:"transcriptId"`
 }
 
 type talkTrack struct {
-	TrackID string      `json:"track_id"`
-	Speaker string      `json:"speaker"`
+	TrackID string      `json:"trackId"`
+	Speaker talkUserRef `json:"speaker"`
 	Chunks  []talkChunk `json:"chunks"`
 }
 
+// talkUserRef mirrors the upstream TalkUserRef/TalkUserBaseInfoRef: a registered
+// user (userInfo) or an anonymous guest (anonymousId/anonymousName). Used for a
+// transcript track's speaker, a recording's participant and a summary's hiddenBy.
+type talkUserRef struct {
+	IsAnonymous   bool          `json:"isAnonymous"`
+	AnonymousID   string        `json:"anonymousId"`
+	AnonymousName string        `json:"anonymousName"`
+	UserInfo      *talkUserInfo `json:"userInfo"`
+}
+
+type talkUserInfo struct {
+	Key       string `json:"key"`
+	FirstName string `json:"firstname"`
+	Surname   string `json:"surname"`
+}
+
 type talkChunk struct {
-	ChunkID                 string     `json:"chunk_id"`
-	TimeOffsetInMillis      int64      `json:"time_offset_in_millis"`
-	StartTimeOffsetInMillis int64      `json:"start_time_offset_in_millis"`
-	EndTimeOffsetInMillis   int64      `json:"end_time_offset_in_millis"`
+	ChunkID                 string     `json:"chunkId"`
+	TimeOffsetInMillis      int64      `json:"timeOffsetInMillis"`
+	StartTimeOffsetInMillis int64      `json:"startTimeOffsetInMillis"`
+	EndTimeOffsetInMillis   int64      `json:"endTimeOffsetInMillis"`
 	Text                    string     `json:"text"`
 	Words                   []talkWord `json:"words"`
 	Confidence              float64    `json:"confidence"`
 }
 
 type talkWord struct {
-	Start      int64   `json:"start"`
-	End        int64   `json:"end"`
-	Text       string  `json:"text"`
-	Confidence float64 `json:"confidence"`
+	StartTimeOffsetInMillis int64   `json:"startTimeOffsetInMillis"`
+	EndTimeOffsetInMillis   int64   `json:"endTimeOffsetInMillis"`
+	Text                    string  `json:"text"`
+	Confidence              float64 `json:"confidence"`
 }
 
 type talkError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	StartTime string `json:"startTime"`
+	EndTime   string `json:"endTime"`
+	Message   string `json:"message"`
 }
 
 // --- Upstream JSON shapes (summary) ---
 
 type talkSummary struct {
-	SummaryID           string             `json:"summary_id"`
+	SummaryID           string             `json:"summaryId"`
 	Status              string             `json:"status"`
-	StartedAt           string             `json:"started_at"`
+	StartedAt           string             `json:"startedAt"`
 	Chunks              []talkSummaryChunk `json:"chunks"`
 	Hidden              bool               `json:"hidden"`
-	HiddenReason        string             `json:"hidden_reason"`
-	HiddenBy            string             `json:"hidden_by"`
-	HiddenAt            string             `json:"hidden_at"`
-	CanChangeVisibility bool               `json:"can_change_visibility"`
+	HiddenReason        string             `json:"hiddenReason"`
+	HiddenBy            *talkUserRef       `json:"hiddenBy"`
+	HiddenAt            string             `json:"hiddenAt"`
+	CanChangeVisibility bool               `json:"canChangeVisibility"`
 }
 
 type talkSummaryChunk struct {
-	Type         string `json:"type"`
-	Timestamp    string `json:"timestamp"`
-	Version      int32  `json:"version"`
-	Text         string `json:"text"`
-	HiddenStatus string `json:"hidden_status"`
+	Type         string            `json:"type"`
+	Timestamp    int64             `json:"timestamp"`
+	Version      int32             `json:"version"`
+	Text         string            `json:"text"`
+	HiddenStatus *talkHiddenStatus `json:"hiddenStatus"`
+}
+
+type talkHiddenStatus struct {
+	IsHidden     bool         `json:"isHidden"`
+	HiddenReason string       `json:"hiddenReason"`
+	HiddenBy     *talkUserRef `json:"hiddenBy"`
+	HiddenAt     string       `json:"hiddenAt"`
 }
 
 // --- Upstream JSON shapes (recording list) ---
 
 type talkRecordingList struct {
 	Recordings    []talkRecording `json:"recordings"`
-	NextPageToken *string         `json:"next_page_token"`
-	PrevPageToken *string         `json:"prev_page_token"`
+	NextPageToken *string         `json:"nextPageToken"`
+	PrevPageToken *string         `json:"prevPageToken"`
 }
 
 type talkRecording struct {
-	Key               string            `json:"key"`
-	Title             string            `json:"title"`
-	CreatedDate       string            `json:"created_date"`
-	ModifiedDate      string            `json:"modified_date"`
-	RoomName          string            `json:"room_name"`
-	ParticipantsCount int               `json:"participants_count"`
-	Duration          int64             `json:"duration"`
-	Size              int64             `json:"size"`
-	CanBeRemoved      bool              `json:"can_be_removed"`
-	Participants      []talkParticipant `json:"participants"`
-}
-
-type talkParticipant struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID                string        `json:"id"`
+	Key               string        `json:"key"`
+	Title             string        `json:"title"`
+	CreatedDate       string        `json:"createdDate"`
+	ModifiedDate      string        `json:"modifiedDate"`
+	RoomName          string        `json:"roomName"`
+	ParticipantsCount int           `json:"participantsCount"`
+	Duration          int64         `json:"duration"`
+	Size              int64         `json:"size"`
+	CanBeRemoved      bool          `json:"canBeRemoved"`
+	Participants      []talkUserRef `json:"participants"`
 }
 
 // --- Sanitization (SPEC §7 S09, S14 V5) ---
@@ -203,14 +224,15 @@ func mapTranscript(src talkTranscript) domain.Transcript {
 	}
 	for _, te := range src.Errors {
 		out.Errors = append(out.Errors, domain.Error{
-			Code:    sanitize(te.Code),
-			Message: sanitize(te.Message),
+			StartTime: sanitize(te.StartTime),
+			EndTime:   sanitize(te.EndTime),
+			Message:   sanitize(te.Message),
 		})
 	}
 	for _, srcTrack := range src.Tracks {
 		track := domain.Track{
 			TrackID: sanitize(srcTrack.TrackID),
-			Speaker: sanitize(srcTrack.Speaker),
+			Speaker: mapSpeaker(srcTrack.Speaker),
 			Chunks:  make([]domain.Chunk, 0, len(srcTrack.Chunks)),
 		}
 		for _, srcChunk := range srcTrack.Chunks {
@@ -225,8 +247,8 @@ func mapTranscript(src talkTranscript) domain.Transcript {
 			}
 			for _, tw := range srcChunk.Words {
 				chunk.Words = append(chunk.Words, domain.Word{
-					Start:      tw.Start,
-					End:        tw.End,
+					Start:      tw.StartTimeOffsetInMillis,
+					End:        tw.EndTimeOffsetInMillis,
 					Text:       sanitize(tw.Text),
 					Confidence: tw.Confidence,
 				})
@@ -239,8 +261,28 @@ func mapTranscript(src talkTranscript) domain.Transcript {
 	return out
 }
 
+// mapSpeaker maps a talkUserRef onto domain.Speaker, flattening userInfo (a
+// registered user) and the anonymous identity. Every free-text field is
+// ANSI-sanitized (S09).
+func mapSpeaker(speaker talkUserRef) domain.Speaker {
+	out := domain.Speaker{
+		IsAnonymous:   speaker.IsAnonymous,
+		AnonymousID:   sanitize(speaker.AnonymousID),
+		AnonymousName: sanitize(speaker.AnonymousName),
+	}
+	if speaker.UserInfo != nil {
+		out.UserKey = sanitize(speaker.UserInfo.Key)
+		out.FirstName = sanitize(speaker.UserInfo.FirstName)
+		out.Surname = sanitize(speaker.UserInfo.Surname)
+	}
+
+	return out
+}
+
 // mapSummary copies the upstream summary onto domain.Summary with sanitization
-// applied to free-text fields.
+// applied to free-text fields. hiddenBy (a TalkUser object upstream) is
+// flattened to the user's stable key string; a chunk's hiddenStatus (a nested
+// object) is preserved as a domain.HiddenStatus.
 func mapSummary(src talkSummary) domain.Summary {
 	out := domain.Summary{
 		SummaryID:           sanitize(src.SummaryID),
@@ -248,22 +290,49 @@ func mapSummary(src talkSummary) domain.Summary {
 		StartedAt:           sanitize(src.StartedAt),
 		Hidden:              src.Hidden,
 		HiddenReason:        sanitize(src.HiddenReason),
-		HiddenBy:            sanitize(src.HiddenBy),
+		HiddenBy:            userRefID(src.HiddenBy),
 		HiddenAt:            sanitize(src.HiddenAt),
 		CanChangeVisibility: src.CanChangeVisibility,
 		Chunks:              make([]domain.SummaryChunk, 0, len(src.Chunks)),
 	}
 	for _, srcChunk := range src.Chunks {
-		out.Chunks = append(out.Chunks, domain.SummaryChunk{
-			Type:         sanitize(srcChunk.Type),
-			Timestamp:    sanitize(srcChunk.Timestamp),
-			Version:      srcChunk.Version,
-			Text:         sanitize(srcChunk.Text),
-			HiddenStatus: sanitize(srcChunk.HiddenStatus),
-		})
+		chunk := domain.SummaryChunk{
+			Type:      sanitize(srcChunk.Type),
+			Timestamp: srcChunk.Timestamp,
+			Version:   srcChunk.Version,
+			Text:      sanitize(srcChunk.Text),
+		}
+		if data, err := decodeSummaryJSON(chunk.Text); err == nil && data != nil {
+			chunk.Data = data
+		}
+		if srcChunk.HiddenStatus != nil {
+			chunk.HiddenStatus = &domain.HiddenStatus{
+				IsHidden:     srcChunk.HiddenStatus.IsHidden,
+				HiddenReason: sanitize(srcChunk.HiddenStatus.HiddenReason),
+				HiddenBy:     userRefID(srcChunk.HiddenStatus.HiddenBy),
+				HiddenAt:     sanitize(srcChunk.HiddenStatus.HiddenAt),
+			}
+		}
+		out.Chunks = append(out.Chunks, chunk)
 	}
 
 	return out
+}
+
+// decodeSummaryJSON best-effort decodes a summary chunk's text as JSON into a
+// map. It returns (nil, err) when s is not valid JSON, a non-object JSON value
+// (array/scalar), or null. It operates on the already-sanitized text: the
+// sanitizer only strips control/ANSI bytes, which valid JSON cannot contain as
+// raw bytes, so a valid JSON blob remains valid after sanitize. If sanitize
+// yields something that no longer parses (edge case), the caller's best-effort
+// contract leaves Data nil rather than failing the whole summary.
+func decodeSummaryJSON(s string) (map[string]any, error) {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		return nil, err
+	}
+
+	return m, nil
 }
 
 // mapRecordingList copies the upstream recording list onto domain.RecordingList
@@ -276,7 +345,7 @@ func mapRecordingList(src talkRecordingList) domain.RecordingList {
 	}
 	for _, rec := range src.Recordings {
 		recording := domain.Recording{
-			Key:               sanitize(rec.Key),
+			Key:               recordingKey(rec),
 			Title:             sanitize(rec.Title),
 			CreatedDate:       sanitize(rec.CreatedDate),
 			ModifiedDate:      sanitize(rec.ModifiedDate),
@@ -289,12 +358,49 @@ func mapRecordingList(src talkRecordingList) domain.RecordingList {
 		}
 		for _, p := range rec.Participants {
 			recording.Participants = append(recording.Participants, domain.Participant{
-				ID:   sanitize(p.ID),
-				Name: sanitize(p.Name),
+				ID:   userRefID(&p),
+				Name: participantName(p),
 			})
 		}
 		out.Recordings = append(out.Recordings, recording)
 	}
 
 	return out
+}
+
+// recordingKey is the value passed to the transcript/summary tools: the upstream
+// recording id (the stable item identifier), falling back to the separate `key`.
+func recordingKey(r talkRecording) string {
+	if r.ID != "" {
+		return sanitize(r.ID)
+	}
+
+	return sanitize(r.Key)
+}
+
+// userRefID returns the stable identifier of a user ref (the user key, falling
+// back to the anonymous id), or "" when the ref is absent.
+func userRefID(ref *talkUserRef) string {
+	if ref == nil {
+		return ""
+	}
+	if ref.UserInfo != nil && ref.UserInfo.Key != "" {
+		return sanitize(ref.UserInfo.Key)
+	}
+
+	return sanitize(ref.AnonymousID)
+}
+
+// participantName returns a participant's display name (firstname surname, or the
+// anonymous name), sanitized; "" when neither is present.
+func participantName(part talkUserRef) string {
+	if part.UserInfo != nil {
+		first := strings.TrimSpace(part.UserInfo.FirstName)
+		surname := strings.TrimSpace(part.UserInfo.Surname)
+		if name := strings.TrimSpace(first + " " + surname); name != "" {
+			return sanitize(name)
+		}
+	}
+
+	return sanitize(part.AnonymousName)
 }

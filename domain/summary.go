@@ -51,11 +51,24 @@ type Summary struct {
 	CanChangeVisibility bool           `json:"can_change_visibility"`
 }
 
-// SummaryChunk is one section of a summary/protocol.
+// SummaryChunk is one section of a summary/protocol. The upstream exposes each
+// chunk's hidden-state as a nested object (TalkSummaryHiddenStatus). `text` is
+// the (ANSI-sanitized) raw text, which may be a JSON-encoded blob; `data` is a
+// best-effort decoded object of `text` when it is valid JSON, nil otherwise.
 type SummaryChunk struct {
-	Type         string `json:"type"`
-	Timestamp    string `json:"timestamp"`
-	Version      int32  `json:"version"`
-	Text         string `json:"text"`
-	HiddenStatus string `json:"hidden_status"`
+	Type         string         `json:"type"`
+	Timestamp    int64          `json:"timestamp"`
+	Version      int32          `json:"version"`
+	Text         string         `json:"text"`
+	Data         map[string]any `json:"data,omitempty"` // best-effort decode of Text
+	HiddenStatus *HiddenStatus  `json:"hidden_status"`
+}
+
+// HiddenStatus is the nested hidden-state of a summary chunk (per upstream
+// TalkSummaryHiddenStatus). Nil when the chunk is not hidden.
+type HiddenStatus struct {
+	IsHidden     bool   `json:"is_hidden"`
+	HiddenReason string `json:"hidden_reason"`
+	HiddenBy     string `json:"hidden_by"`
+	HiddenAt     string `json:"hidden_at"`
 }

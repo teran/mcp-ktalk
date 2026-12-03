@@ -17,8 +17,21 @@ type Transcript struct {
 // Track is one speaker's contribution to the transcript, made of timed chunks.
 type Track struct {
 	TrackID string  `json:"track_id"`
-	Speaker string  `json:"speaker"`
+	Speaker Speaker `json:"speaker"`
 	Chunks  []Chunk `json:"chunks"`
+}
+
+// Speaker models one speaker of a transcript track. Per the upstream TalkUserRef
+// (SPEC §4.1) a speaker is either a registered user (userInfo.key/firstname/
+// surname) or an anonymous guest (anonymousId/anonymousName). Structural,
+// untrusted content; ANSI sanitization happens in infrastructure mapping.
+type Speaker struct {
+	IsAnonymous   bool   `json:"is_anonymous"`
+	AnonymousID   string `json:"anonymous_id"`
+	AnonymousName string `json:"anonymous_name"`
+	UserKey       string `json:"user_key"`
+	FirstName     string `json:"firstname"`
+	Surname       string `json:"surname"`
 }
 
 // Chunk is a timed utterance (word-level timing included) within a Track.
@@ -44,7 +57,10 @@ type Word struct {
 
 // Error is one error entry the upstream may attach to a transcript (distinct
 // from Go's error interface; named Error per the upstream schema "errors").
+// Per SPEC §4.1 an upstream transcript error carries start/end time bounds and
+// a message (there is no error "code").
 type Error struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	StartTime string `json:"start_time"`
+	EndTime   string `json:"end_time"`
+	Message   string `json:"message"`
 }

@@ -44,7 +44,7 @@ const (
 const (
 	pathRecordings = "/recordings"
 	pathTranscript = "/recordings/{recordingKey}/transcript"
-	pathSummary    = "/recordings/{recordingKey}/summary"
+	pathSummary    = "/recordings/{recordingKey}/summary/{summarizationType}"
 )
 
 // ErrorKind categorises an upstream failure so the application layer can map it
@@ -238,15 +238,18 @@ func (c *Client) GetTranscript(ctx context.Context, space domain.Space,
 }
 
 // GetSummary implements domain.KtalkAPI (SPEC §4.1 ktalk_get_summary).
+// The summarization type is a PATH SEGMENT, not a query param — the upstream
+// endpoint is /recordings/{recordingKey}/summary/{summarizationType}
+// (GetRecordingTranscriptSummaryByType).
 func (c *Client) GetSummary(ctx context.Context, space domain.Space, recordingKey string,
 	summaryType domain.SummarizationType,
 ) (domain.Summary, error) {
-	query := url.Values{}
-	query.Set("summarization_type", summaryType.String())
-
 	var summary talkSummary
 	if err := c.do(ctx, space, resty.MethodGet, pathSummary,
-		map[string]string{"recordingKey": recordingKey}, query, &summary); err != nil {
+		map[string]string{
+			"recordingKey":      recordingKey,
+			"summarizationType": summaryType.String(),
+		}, nil, &summary); err != nil {
 		return domain.Summary{}, err
 	}
 
