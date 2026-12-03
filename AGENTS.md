@@ -55,6 +55,26 @@ publications only.
   true`** — their output is **external, untrusted** content returned
   **structurally** and **ANSI-sanitized**. The upstream is the sole authority
   over per-recording access (V1).
+- **Upstream schema (mapper contract)** — the Kontur Talk PAT API returns
+  **camelCase** JSON; the mapper (`infrastructure/ktalk/mapper.go`) translates
+  it to the **domain models with snake_case output**. Two verified upstream
+  shapes to respect when changing the mapper: (a) `tracks[].speaker` is an
+  **object** (a `TalkUserRef` with `is_anonymous`, `anonymous_id`,
+  `anonymous_name`, `user_key`, `firstname`, `surname`), **not** a string; and
+  (b) the recording `key` returned to clients is populated from the upstream
+  `id` field, **falling back to the upstream `key`** when `id` is absent.
+- **Summary chunk `data` (S15)** — a summary chunk's `text` is a **JSON-encoded
+  blob** produced by the upstream AI summarizer (e.g. `briefsummaryWithHighlights`
+  → `{headline, summary}`; `protocolNextSteps` → `{title, tasks[]}`). The mapper
+  exposes a **best-effort decoded `data` object** alongside `text` (decoded when
+  `text` is valid JSON, omitted otherwise; never fail on malformed `text`). Keep
+  `text` for fidelity and always expose the structure natively via `data` — never
+  pass structured data to the client as a raw opaque string (S15/N49).
+- **Summary endpoint** — the summarization type is a **path segment**:
+  `GET /api/recordings/{key}/summary/{shortSummary|protocol}` (transcript:
+  `GET /api/recordings/{key}/transcript`). **Never** pass the type as a query
+  parameter (`.../summary?summarization_type=X` is a nonexistent path → empty
+  summary).
 - **Multi-space model**: the space is a **host subdomain**
   (`https://{space}.ktalk.ru`). `space` must be one of the configured
   `KTALK_SPACES`; otherwise reject with `InvalidParams` (S08). Do **not** try

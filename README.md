@@ -31,10 +31,17 @@ Read tools (this stage is **read-only** — no write/delete tools yet):
 - **`ktalk_list_spaces`** — list the configured space subdomains the server can
   talk to.
 - **`ktalk_list_recordings`** — list recordings in a space (filters + pagination),
-  returning each recording's `key`.
+  returning each recording's `key` (populated from the upstream `id`, falling
+  back to the upstream `key`).
 - **`ktalk_get_transcript`** — the structured transcript of one recording
-  (speakers → utterances with millisecond timestamps).
-- **`ktalk_get_summary`** — the summary or protocol of one recording.
+  (tracks → utterances with millisecond timestamps and word-level timing; each
+  track's `speaker` is an object with anonymous/user identity fields).
+- **`ktalk_get_summary`** — the summary or protocol of one recording
+  (`shortSummary` for a brief retelling, `protocol` for a meeting protocol,
+  passed as a path segment). Each chunk carries both the raw `text` and a
+  **best-effort decoded `data` object** (the summary structure natively over MCP,
+  so a model reads `data.headline`/`data.topics[]` instead of parsing JSON by
+  hand).
 - **`ktalk_get_meeting_context`** — the **complete use case**: summary +
   transcript of one meeting in a single call.
 

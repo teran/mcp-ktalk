@@ -137,6 +137,13 @@ discovered. Consequences:
   space (S14 V1).
 - `ktalk_list_spaces` returns the configured spaces from config (there is no
   upstream discovery endpoint).
+- The **`recording_key`** returned by `ktalk_list_recordings` is the value that
+  **round-trips** to the transcript/summary tools: it is passed verbatim to
+  `ktalk_get_transcript` (`/recordings/{key}/transcript`) and to
+  `ktalk_get_summary`/`ktalk_get_meeting_context`
+  (`/recordings/{key}/summary/{type}`). It is populated by the mapper from the
+  upstream recording's `id` field, **falling back to the upstream `key`** when
+  `id` is absent (see §6 mapper).
 
 ### Tool metadata legend (M04)
 
@@ -173,7 +180,10 @@ discovered. Consequences:
 
 - **Use case (M05):** "Which meetings exist in a space?" — lists recordings in
   a space, with optional filters and pagination, returning each recording's
-  `key` for use by the transcript/summary tools.
+  `key` for use by the transcript/summary tools. The `key` is populated from the
+  upstream recording's `id` field, falling back to the upstream `key` when `id`
+  is absent — this is the identifier that round-trips to the transcript/summary
+  tools.
 - **Annotations (M04):** `readOnlyHint: true`, `idempotentHint: true`,
   `openWorldHint: false` (structured metadata about the user's own recordings).
 - **Instructions (M04):** Provide `space` (a configured subdomain). Optionally
@@ -193,7 +203,13 @@ discovered. Consequences:
   next_page_token: string | null, prev_page_token: string | null }`, where
   `Recording` carries `key`, `title`, `created_date`, `modified_date`,
   `room_name`, `participants_count`, `duration`, `size`, `can_be_removed`,
-  `participants` (structurally per upstream).
+  `participants`. `key` is populated from the upstream `id` field, falling back
+  to the upstream `key` when `id` is absent. `participants` is an array of
+  participant objects, each `{ id, name }` (derived in the mapper from the
+  upstream `TalkUserBaseInfoRef` object: `id` = the user's key or anonymous id,
+  `name` = firstname + surname or the anonymous name). All output field names
+  are **snake_case** — the mapper translates the upstream's **camelCase** JSON
+  to these domain names.
 - **Redaction (S02):** no secrets in output.
 
 #### `ktalk_get_transcript`
@@ -215,7 +231,21 @@ discovered. Consequences:
   model: `{ status, status_message, tracks: Track[], errors: Error[],
   transcript_id }`, where `Track` = `{ track_id, speaker, chunks: Chunk[] }`,
   `Chunk` = `{ chunk_id, time_offset_in_millis, start_time_offset_in_millis,
-  end_time_offset_in_millis, text, words[], confidence }`. ANSI-sanitized (S09).
+  end_time_offset_in_millis, text, words[], confidence }` and `Word` =
+  `{ start, end, text, confidence }`. **`speaker` is an OBJECT**, not a string
+  (the upstream `tracks[].speaker` is a `TalkUserRef`):
+  ```
+  speaker: {
+    is_anonymous: bool,
+    anonymous_id: string,
+    anonymous_name: string,
+    user_key: string,
+    firstname: string,
+    surname: string
+  }
+  ```
+  Each `errors[]` item is `{ start_time, end_time, message }` (there is **no**
+  `code` field). ANSI-sanitized (S09).
 - **Redaction (S02):** no secrets in output; content is returned as untrusted
   structured data (S07).
 
@@ -227,7 +257,9 @@ discovered. Consequences:
   `openWorldHint: true` (external, untrusted meeting content — S14 V5).
 - **Instructions (M04):** Provide `space`, `recording_key`, and
   `summarization_type` (`shortSummary` for a brief retelling, `protocol` for a
-  meeting protocol). External untrusted content, returned structurally and
+  meeting protocol). The type is passed to the upstream as a **path segment**
+  (`/recordings/{key}/summary/{shortSummary|protocol}`), never a query
+  parameter. External untrusted content, returned structurally and
   ANSI-sanitized.
 - **Inputs (`inputSchema`):** object with `space` (string, required),
   `recording_key` (string, required), `summarization_type` (enum: `shortSummary
@@ -235,7 +267,24 @@ discovered. Consequences:
 - **Outputs (`outputSchema`):** object mirroring the upstream summary model:
   `{ summary_id, status, started_at, chunks: SummaryChunk[], hidden, hidden_reason,
   hidden_by, hidden_at, can_change_visibility }`, where `SummaryChunk` =
-  `{ type, timestamp, version, text, hidden_status }`. ANSI-sanitized (S09).
+  `{ type, timestamp, version, text, data, hidden_status }`. **`timestamp` is an
+  INTEGER** (not a string), and **`hidden_status` is a nested OBJECT** (nil when
+  not hidden):
+  ```
+  hidden_status: {
+    is_hidden: bool,
+    hidden_reason: string,
+    hidden_by: string,
+    hidden_at: string
+  }
+  ```
+  `data` is a **best-effort decoded object** of `text` (a JSON-encoded blob the
+  upstream AI summarizer produces) when `text` is valid JSON, otherwise omitted.
+  It exposes the summary structure **natively** over the MCP structured transport
+  (S15/N49) so a model reads `data.headline`/`data.summary` or `data.topics[]`/
+  `data.tasks[]` instead of hand-parsing the raw `text` string (which remains for
+  fidelity). `hidden_by` at the summary level is a string flattened from the
+  upstream user object's stable key. ANSI-sanitized (S09).
 - **Redaction (S02):** no secrets in output; content returned as untrusted
   structured data (S07).
 
@@ -334,8 +383,8 @@ infrastructure/              # adapters
     config/config.go         #   env-driven Config (envconfig): KTALK_TOKEN (secret:true), KTALK_SPACES, LOG_*
     logging/logging.go       #   logrus; slog→logrus handler (L03GO); request_id (L04GO); redaction (S02)
     redact/redact.go         #   secret:true redaction helper
-    ktalk/client.go          #   resty.dev/v3 client for https://{space}.ktalk.ru/api (L02GO, M10, X03)
-    ktalk/mapper.go          #   upstream JSON → domain models, ANSI sanitization (S09)
+    ktalk/client.go          #   resty.dev/v3 client for https://{space}.ktalk.ru/api (L02GO, M10, X03); summary type passed as a PATH SEGMENT (/recordings/{key}/summary/{shortSummary|protocol})
+    ktalk/mapper.go          #   upstream camelCase JSON → domain models (snake_case output), ANSI sanitization (S09); maps upstream id→key (fallback to key) and TalkUserBaseInfoRef/TalkUserRef → participant/speaker objects
 ```
 
 ### Tool registry & wiring
