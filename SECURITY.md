@@ -17,7 +17,7 @@ repository must honour.
 Please **do not** open a public issue for a security vulnerability.
 
 Report vulnerabilities privately to the maintainers at
-<EMAIL — replace with the maintainers' contact address>.
+[me@teran.dev](mailto:me@teran.dev).
 
 Please include:
 
@@ -28,7 +28,7 @@ Please include:
 
 ## What happens next
 
-1. The maintainers acknowledge the report within <N — e.g. 5> business days.
+1. The maintainers acknowledge the report within **5** business days.
 2. The issue is triaged: severity, affected versions, and a fix plan.
 3. A fix is developed **test-first** and lands through the normal CI gates.
 4. Once a fix is available, the vulnerability is disclosed and (if appropriate)
@@ -42,7 +42,7 @@ disclosure).
 
 | Version | Supported          |
 |---------|--------------------|
-| <latest — e.g. 0.x> | ✅ |
+| 0.x     | ✅ |
 
 Only the latest release line is supported. Older versions are not patched;
 upgrade to a supported version.

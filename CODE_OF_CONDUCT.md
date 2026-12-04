@@ -52,7 +52,7 @@ an individual is officially representing the community in public spaces.
 
 Instances of abusive, harassing, or otherwise unacceptable behaviour may be
 reported to the community maintainers responsible for enforcement at
-<EMAIL — replace with the maintainers' contact address>.
+[me@teran.dev](mailto:me@teran.dev).
 
 All complaints will be reviewed and investigated promptly and fairly. All
 community maintainers are obligated to respect the privacy and security of the

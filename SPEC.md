@@ -597,7 +597,7 @@ Each vector: **threat → impact → domain requirement** (hardened S-code or **
 **V2 — Sensitive meeting content leaking into access logs (T6).**
 *Threat:* the server logs upstream response bodies, or logs meeting-scoped arguments verbatim, when logging is enabled.
 *Impact:* confidential transcripts/summaries persist in a local file (secondary disclosure path, and a durability exposure).
-*Requirement (hardens L05/L08 + **new**):* the access log records only `tool`, **redacted** args (S02), `source`, `duration`, `outcome`. Upstream response bodies are **never logged**. Log arguments are redacted via the `secret:true` annotation so that even a `space` or meeting identifier is masked if so annotated. When logging is enabled the log file is chmod 600 (L01). **Never log meeting content — new domain MUST (domain-N1).**
+*Requirement (hardens L05/L08 + **new**):* the access log records only `tool`, **redacted** args (S02), `source`, `duration`, `outcome`. Upstream response bodies are **never logged**. Tool arguments never contain secrets by construction — the PAT is never a tool argument (V4) — so the args that are logged (`space`, meeting identifiers, filters) carry no secret value; the `secret:true` annotation redaction remains the backstop against any future secret-bearing arg. When logging is enabled the log file is chmod 600 (L01). **Never log meeting content — new domain MUST (domain-N1).**
 
 **V3 — Prompt / model-host exfiltration of meeting content (T1, T7).**
 *Threat:* the model host asks the server for meeting context, then forwards it externally; or enumerates broadly to maximize extraction.
