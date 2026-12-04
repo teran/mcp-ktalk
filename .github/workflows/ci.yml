@@ -110,7 +110,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - name: Install gremlins
-        run: go install go.abhg.dev/tools/gremlins/cmd/gremlins@v0.6.0
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
       - name: Mutation tests (80/80 hard gate)
         # Pure-data file (static guidance markdown, no logic) is excluded from
         # mutation analysis — there are no branches/conditions to mutate-verify.
