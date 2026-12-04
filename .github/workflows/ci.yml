@@ -159,6 +159,10 @@ jobs:
         with:
           distribution: goreleaser
           version: latest
-          args: release --clean
+          # Non-tag (master) pushes run --snapshot (B02/N43); v* tags run a
+          # stable release. `release --clean` on a tag, `release --clean
+          # --snapshot` on master. (A bare `&& '' || '--snapshot'` would not
+          # work: '' is falsy, so || would always return '--snapshot'.)
+          args: release --clean ${{ case(startsWith(github.ref, 'refs/tags/v'), '', '--snapshot') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
