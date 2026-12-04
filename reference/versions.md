@@ -21,6 +21,7 @@ instead of hard-coding versions, so they cannot drift.
 | golangci-lint  | **v2.15.0**      | CI (`go install ...@v2.15.0`); `.golangci.yml` (v2 config)          |
 | gosec          | **v2.30.0**      | `Makefile` (`lint`), `.golangci.yml`, CI (`go install ...@v2.30.0`)  |
 | govulncheck    | **v1.9.0**       | CI (`go install golang.org/x/vuln/cmd/govulncheck@v1.9.0`)          |
+| go-arch-lint   | **v1.19.3**      | CI (`go install github.com/fe3dback/go-arch-lint@v1.19.3`)          |
 
 > **gosec is enabled** at **v2.30.0** — the minimum version **verified** to be
 > compatible with the pinned **Go 1.27.4** toolchain (it reads Go 1.27 export
