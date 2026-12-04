@@ -375,11 +375,33 @@ type talkUserList struct {
 }
 
 type talkUser struct {
-	Key       string `json:"key"`
-	FirstName string `json:"firstname"`
-	Surname   string `json:"surname"`
-	Email     string `json:"email"`
-	Post      string `json:"post"`
+	Key       string         `json:"key"`
+	FirstName string         `json:"firstname"`
+	Surname   string         `json:"surname"`
+	Email     string         `json:"email"`
+	Post      string         `json:"post"`
+	RoleInfos []talkRoleInfo `json:"roleInfos"`
+	Roles     []string       `json:"roles"`
+}
+
+// talkRoleInfo is one entry of the upstream user's roleInfos; a user's role
+// derives from its title (SPEC §4.1).
+type talkRoleInfo struct {
+	Title string `json:"title"`
+}
+
+// userRole derives a user's role from the upstream roleInfos[0].title, falling
+// back to roles[0] when roleInfos is absent or its title is blank (SPEC §4.1).
+// The result is ANSI-sanitized (S09); "" when neither source is present.
+func userRole(u talkUser) string {
+	if len(u.RoleInfos) > 0 && u.RoleInfos[0].Title != "" {
+		return sanitize(u.RoleInfos[0].Title)
+	}
+	if len(u.Roles) > 0 {
+		return sanitize(u.Roles[0])
+	}
+
+	return ""
 }
 
 // mapUserList copies the upstream user list onto domain.UserList with
@@ -396,6 +418,7 @@ func mapUserList(src talkUserList) domain.UserList {
 			Surname:   sanitize(user.Surname),
 			Email:     sanitize(user.Email),
 			Post:      sanitize(user.Post),
+			Role:      userRole(user),
 		})
 	}
 

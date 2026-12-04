@@ -571,7 +571,9 @@ func TestClientSearchUsers(t *testing.T) {
 		gotPath = req.URL.Path
 		gotRawQuery = req.URL.RawQuery
 
-		return jsonResponse(200, `{"users":[{"key":"u1","firstname":"Alice\u001b[31m"}],"nextPageToken":"next"}`)(req)
+		return jsonResponse(200, `{"users":[{"key":"u1","firstname":"Alice\u001b[31m",`+
+			`"roleInfos":[{"title":"Manager"}],"roles":["fallback"]}],`+
+			`"nextPageToken":"next"}`)(req)
 	}, []domain.Space{testSpace(t, "acme")})
 
 	list, err := client.SearchUsers(context.Background(), testSpace(t, "acme"),
@@ -587,6 +589,9 @@ func TestClientSearchUsers(t *testing.T) {
 	}
 	if len(list.Users) != 1 || list.Users[0].FirstName != "Alice" {
 		t.Fatalf("users = %+v", list.Users)
+	}
+	if list.Users[0].Role != "Manager" {
+		t.Fatalf("users[0].Role = %q, want Manager", list.Users[0].Role)
 	}
 	if list.NextPageToken == nil || *list.NextPageToken != "next" {
 		t.Fatalf("NextPageToken = %+v", list.NextPageToken)

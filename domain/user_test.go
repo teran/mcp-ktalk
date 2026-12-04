@@ -35,11 +35,14 @@ func TestSearchUsersFilterValidate(t *testing.T) {
 func TestUserListConstruction(t *testing.T) {
 	next := "next"
 	list := UserList{
-		Users:         []User{{Key: "u1", FirstName: "Alice", Surname: "Smith", Email: "a@x", Post: "Eng"}},
+		Users:         []User{{Key: "u1", FirstName: "Alice", Surname: "Smith", Email: "a@x", Post: "Eng", Role: "Manager"}},
 		NextPageToken: &next,
 	}
 	if len(list.Users) != 1 || list.Users[0].Key != "u1" || list.Users[0].Email != "a@x" {
 		t.Fatalf("UserList mismatch: %+v", list)
+	}
+	if list.Users[0].Role != "Manager" {
+		t.Fatalf("User.Role = %q, want Manager", list.Users[0].Role)
 	}
 	if list.NextPageToken == nil || *list.NextPageToken != "next" {
 		t.Fatalf("NextPageToken mismatch: %+v", list.NextPageToken)

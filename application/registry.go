@@ -271,6 +271,7 @@ func userSchema() map[string]any {
 			"surname":   strProp(""),
 			"email":     strProp(""),
 			"post":      strProp(""),
+			"role":      strProp(""),
 		},
 		"additionalProperties": false,
 	}
@@ -379,6 +380,7 @@ func speakerSchema() map[string]any {
 			"firstname":      strProp(""),
 			"surname":        strProp(""),
 		},
+		"additionalProperties": false,
 	}
 }
 

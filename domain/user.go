@@ -3,7 +3,7 @@ package domain
 import "fmt"
 
 // User is a directory user returned by ktalk_search_users (SPEC §4.2). It is
-// structural, untrusted content (openWorldHint: true); free-text fields are
+// structural, closed-domain content (openWorldHint: false); free-text fields are
 // ANSI-sanitized in infrastructure mapping (S09).
 type User struct {
 	Key       string `json:"key"`
@@ -11,6 +11,7 @@ type User struct {
 	Surname   string `json:"surname"`
 	Email     string `json:"email"`
 	Post      string `json:"post"`
+	Role      string `json:"role"`
 }
 
 // UserList is the paginated result of ktalk_search_users. A nil token means no

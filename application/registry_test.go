@@ -181,6 +181,36 @@ func TestTranscriptSchema_SpeakerIsObject(t *testing.T) {
 			t.Errorf("speaker schema missing key %q", k)
 		}
 	}
+	if spk["additionalProperties"] != false {
+		t.Fatalf("speaker schema additionalProperties = %v, want false", spk["additionalProperties"])
+	}
+}
+
+// TestSearchUsersSchema_UserHasRole pins that ktalk_search_users' output schema
+// exposes a `role` string property and is strict (additionalProperties:false)
+// (SPEC §4.2).
+func TestSearchUsersSchema_UserHasRole(t *testing.T) {
+	var tool *mcp.Tool
+	for _, t2 := range RegisteredTools() {
+		if t2.Name == ToolSearchUsers {
+			tool = t2
+		}
+	}
+	if tool == nil {
+		t.Fatal("ktalk_search_users not registered")
+	}
+	out, _ := tool.OutputSchema.(map[string]any)
+	if out["additionalProperties"] != false {
+		t.Fatalf("search_users output schema additionalProperties = %v, want false", out["additionalProperties"])
+	}
+	props, _ := out["properties"].(map[string]any)
+	users, _ := props["users"].(map[string]any)
+	items, _ := users["items"].(map[string]any)
+	uprops, _ := items["properties"].(map[string]any)
+	role, ok := uprops["role"].(map[string]any)
+	if !ok || role["type"] != "string" {
+		t.Fatalf("user schema role = %v, want string property", uprops["role"])
+	}
 }
 
 // TestSummarySchema_HiddenStatusObject pins that the summary output schema

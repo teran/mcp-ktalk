@@ -353,6 +353,66 @@ func TestMapUserList(t *testing.T) {
 	}
 }
 
+// TestMapUserListRoleDerivation covers every branch of userRole: role from
+// roleInfos[0].title (winning over roles), fallback to roles[0], sanitization
+// of both sources, empty-array/blank-title fallback, and the neither-present
+// empty case (SPEC §4.1).
+func TestMapUserListRoleDerivation(t *testing.T) {
+	tests := []struct {
+		name     string
+		user     talkUser
+		wantRole string
+	}{
+		{
+			name:     "role from roleInfos title (wins over roles)",
+			user:     talkUser{RoleInfos: []talkRoleInfo{{Title: "Manager"}}, Roles: []string{"Fallback"}},
+			wantRole: "Manager",
+		},
+		{
+			name:     "role from roleInfos title sanitized",
+			user:     talkUser{RoleInfos: []talkRoleInfo{{Title: "Manager\x1b[31m"}}},
+			wantRole: "Manager",
+		},
+		{
+			name:     "fallback to roles[0] when roleInfos absent",
+			user:     talkUser{Roles: []string{"Engineer"}},
+			wantRole: "Engineer",
+		},
+		{
+			name:     "fallback roles[0] sanitized",
+			user:     talkUser{Roles: []string{"Engineer\x1b[31m"}},
+			wantRole: "Engineer",
+		},
+		{
+			name:     "empty roleInfos array falls back to roles",
+			user:     talkUser{RoleInfos: []talkRoleInfo{}, Roles: []string{"Lead"}},
+			wantRole: "Lead",
+		},
+		{
+			name:     "blank roleInfos title falls back to roles",
+			user:     talkUser{RoleInfos: []talkRoleInfo{{Title: ""}}, Roles: []string{"Lead"}},
+			wantRole: "Lead",
+		},
+		{
+			name:     "neither present yields empty role",
+			user:     talkUser{Key: "u4"},
+			wantRole: "",
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			out := mapUserList(talkUserList{Users: []talkUser{testCase.user}})
+			if len(out.Users) != 1 {
+				t.Fatalf("len(users) = %d, want 1", len(out.Users))
+			}
+			if out.Users[0].Role != testCase.wantRole {
+				t.Fatalf("Role = %q, want %q", out.Users[0].Role, testCase.wantRole)
+			}
+		})
+	}
+}
+
 // TestMalformedJSONUnmarshal documents that malformed upstream bodies surface
 // as a JSON decode error (the client returns it as an upstream error).
 func TestMalformedJSONUnmarshal(t *testing.T) {
