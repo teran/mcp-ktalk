@@ -4,7 +4,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Tool names — the statically registered tool surface (SPEC §4.1, §5). All five
+// Tool names — the statically registered tool surface (SPEC §4.1, §5). All six
 // tools are static, so at startup they are logged with always_present: true
 // (SPEC §9 L10/L11).
 const (
@@ -35,7 +35,7 @@ const (
 )
 
 // readOnlyAnnotations builds the annotations for a read-only tool (SPEC §4
-// M04): all five tools are read-only and idempotent; only the meeting-content
+// M04): all six tools are read-only and idempotent; only the meeting-content
 // tools are open-world (S07).
 func readOnlyAnnotations(openWorld bool) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{

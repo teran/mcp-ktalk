@@ -5,8 +5,8 @@ package main
 // guidance playbook bodies. It is pure string data with no logic — there are no
 // branches or conditions to mutation-test — so it is excluded from the gremlins
 // mutation run (see .github/workflows/ci.yml `--exclude-files`). The handlers
-// that serve these bodies (addGuidanceResources / readGuidance /
-// guidanceHandler) live in main.go and ARE mutation-tested.
+// that serve these bodies (addGuidanceResources / readGuidance) live in main.go
+// and ARE mutation-tested.
 
 // serverInstructions is the server-level Instructions returned in
 // InitializeResult/DiscoverResult (SPEC §5 M08): the read-only invariant, tool

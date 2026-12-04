@@ -73,7 +73,7 @@ func run(args []string, transport mcp.Transport) error {
 
 	server := newServer(client, spaces, logger)
 
-	// Log the registered tool surface (SPEC §9 L10/L11): all five tools are
+	// Log the registered tool surface (SPEC §9 L10/L11): all six tools are
 	// static, so always_present is true for each (L11).
 	logger.LogTools(toolSurface())
 
