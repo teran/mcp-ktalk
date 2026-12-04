@@ -19,7 +19,7 @@ builds:
     binary: ktalk
     ldflags:
       - -s -w
-      - -X github.com/teran/mcp-ktalk/cmd/ktalk.appName=ktalk
+      - -X github.com/teran/mcp-ktalk/cmd/ktalk.appName=mcp-ktalk
       - -X github.com/teran/mcp-ktalk/cmd/ktalk.appVersion={{.Version}}
       - -X github.com/teran/mcp-ktalk/cmd/ktalk.appCommitHash={{.Commit}}
       - -X github.com/teran/mcp-ktalk/cmd/ktalk.appTimestamp={{.Date}}
