@@ -14,7 +14,7 @@ instead of hard-coding versions, so they cannot drift.
 | Component      | Version          | Where pinned                                                        |
 |----------------|------------------|---------------------------------------------------------------------|
 | Go             | **1.27.4**       | `go.mod` (`go 1.27.4`), CI `GO_VERSION: "1.27"` (minor)             |
-| MCP Go SDK     | **v1.8.0**       | `go.mod` (`github.com/modelcontextprotocol/go-sdk`)                 |
+| MCP Go SDK     | **v1.9.0**       | `go.mod` (`github.com/modelcontextprotocol/go-sdk`)                 |
 | resty.dev/v3   | **v3.0.0-rc.4**  | `go.mod` (no stable v3 release yet; latest available)               |
 | logrus         | v1.10.2          | `go.mod` (logging, L01GO)                                           |
 | envconfig      | v1.4.0           | `go.mod` (env-driven config)                                        |
@@ -41,7 +41,7 @@ instead of hard-coding versions, so they cannot drift.
 > one is published, and bump this file accordingly (C05).
 
 > **MCP Go SDK** is the official `github.com/modelcontextprotocol/go-sdk` module
-> at **v1.8.0** (M01 — official SDK, latest stable).
+> at **v1.9.0** (M01 — official SDK, latest stable).
 
 > Version currency is enforced at conformance (C05/N33): stale/outdated
 > compiler, MCP SDK, or library versions are a **defect** — upgrade (fix),
