@@ -41,9 +41,12 @@ jobs:
     name: gitleaks (secret scan)
     runs-on: ubuntu-latest
     permissions:
-      # On PR events gitleaks-action scans via the GitHub API
-      # (GET /repos/{owner}/{repo}/pulls/{n}/commits) and may post review
-      # comments on leak detection; the global contents: read 403s without this.
+      # Job-level permissions REPLACE (not merge with) the global default, so
+      # contents: read must be repeated here or checkout cannot clone the repo.
+      # pull-requests: write is needed because on PR events gitleaks-action
+      # scans via the GitHub API (GET /repos/{owner}/{repo}/pulls/{n}/commits)
+      # and may post review comments on leak detection.
+      contents: read
       pull-requests: write
     steps:
       - name: Checkout full history
