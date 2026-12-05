@@ -57,4 +57,4 @@ release:
   github:
     owner: teran
     name: mcp-ktalk
-  draft: true
+  draft: false
