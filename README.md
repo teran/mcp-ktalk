@@ -24,6 +24,23 @@ Personal Access Token (PAT), across the user's configured spaces.
 > are strictly English. If you need the README (or any doc) in another language,
 > you must request it explicitly.
 
+## Disclaimer
+
+This project is **not affiliated with, endorsed by, or sponsored by** АО «ПФ
+«СКБ Контур» (SKB Kontur) and is **not an official product** of Kontur.
+"Kontur.Talk" ("Контур.Толк") and "Kontur" are trademarks of their respective
+owner and are used **solely to indicate compatibility** (nominative fair use).
+Use of this software means you agree to comply with the
+[Kontur.Talk License Agreement](https://kontur.ru/talk/oferta) and the
+[Kontur data-processing policy](https://kontur.ru/about/policy), as well as
+applicable law (including Russian Federal Law No. 152-FZ on personal data).
+This tool reads **your own** meeting data through **your own** Kontur Talk
+Personal Access Token (PAT); you are responsible for obtaining any required
+consents and for the lawfulness of the data you access. This project is
+provided "as is" without warranties (Apache-2.0 §7) and the author is not
+liable for any damages arising from its use (Apache-2.0 §8). It does not
+constitute legal advice.
+
 ## Features
 
 Read tools (this stage is **read-only** — no write/delete tools yet):
