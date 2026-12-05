@@ -234,7 +234,7 @@ func registerGetMeetingContext() *mcp.Tool {
 	}
 }
 
-// registerSearchUsers defines ktalk_search_users (SPEC §4.2). openWorldHint:
+// registerSearchUsers defines ktalk_search_users (SPEC §4.1). openWorldHint:
 // false — returns directory user metadata, not meeting content.
 func registerSearchUsers() *mcp.Tool {
 	return &mcp.Tool{
@@ -261,7 +261,7 @@ func registerSearchUsers() *mcp.Tool {
 	}
 }
 
-// userSchema is the JSON Schema for a User (SPEC §4.2).
+// userSchema is the JSON Schema for a User (SPEC §4.1).
 func userSchema() map[string]any {
 	return map[string]any{
 		"type": "object",

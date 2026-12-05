@@ -61,6 +61,8 @@ Read tools (this stage is **read-only** — no write/delete tools yet):
   hand).
 - **`ktalk_get_meeting_context`** — the **complete use case**: summary +
   transcript of one meeting in a single call.
+- **`ktalk_search_users`** — search the space's organisation directory
+  (email / name / post), returning matching users.
 
 One user can be a member of **multiple spaces**; the user's PAT is shared, and
 each space is reached via its own subdomain (`https://{space}.ktalk.ru`). The
